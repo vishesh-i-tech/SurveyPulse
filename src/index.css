@@ -1,0 +1,54 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap');
+
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  background-color: #F5F1E7;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #F5F1E7;
+  color: #20283B;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+/* Custom subtle scrollbar matching paper theme */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #F5F1E7;
+}
+::-webkit-scrollbar-thumb {
+  background: #DAD2BC;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #C4BBA0;
+}
+
+::placeholder {
+  color: #A39D87;
+}
+
+button {
+  font-family: inherit;
+  outline: none;
+}
+button:focus, button:focus-visible {
+  outline: none;
+}
+
+input, select, textarea {
+  font-family: inherit;
+}

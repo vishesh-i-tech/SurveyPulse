@@ -1,0 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && getUserData().role == 'admin';
+    }
+
+    // 1. Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    // 2. Surveys collection
+    match /surveys/{surveyId} {
+      // Creator can read all their own surveys; Respondents can only read published ones
+      allow read: if isAuthenticated() && (
+        resource.data.created_by == request.auth.uid ||
+        resource.data.status == 'published'
+      );
+      
+      // Only Admin users can create surveys with their UID
+      allow create: if isAdmin() && request.resource.data.created_by == request.auth.uid;
+      
+      // Only creator can update or delete
+      allow update, delete: if isAuthenticated() && resource.data.created_by == request.auth.uid;
+    }
+
+    // 3. Responses collection
+    match /responses/{responseId} {
+      // Respondents can create response with their respondent_id
+      allow create: if isAuthenticated() && request.resource.data.respondent_id == request.auth.uid;
+      
+      // Respondent can read their own responses; Survey creator can read responses to their surveys
+      allow read: if isAuthenticated() && (
+        resource.data.respondent_id == request.auth.uid ||
+        get(/databases/$(database)/documents/surveys/$(resource.data.survey_id)).data.created_by == request.auth.uid
+      );
+      
+      // Responses cannot be modified or deleted once submitted
+      allow update, delete: if false;
+    }
+  }
+}
