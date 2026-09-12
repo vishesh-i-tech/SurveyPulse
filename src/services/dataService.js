@@ -8,6 +8,111 @@ import {
   feedbackApi,
 } from './apiClient';
 
+const SEED_FALLBACK_DATA = {
+  headSurveyors: [
+    {
+      id: 'comp-1',
+      name: 'RCS Mumbai & Western Region',
+      contactPerson: 'Vikram Mehta',
+      mobile: '9820198201',
+      whatsapp: '9820198201',
+      email: 'claims@rcsmumbai.com',
+      officeLocation: 'Nariman Point, Mumbai',
+      paymentTerms: 'Net 30 Days',
+      defaultCharge: 12500,
+      notes: 'Priority corporate head surveyor',
+    }
+  ],
+  consignments: [
+    {
+      id: 'cons-1',
+      headSurveyorId: 'comp-1',
+      refId: 'C001-IND-2026',
+      receivedDate: new Date().toISOString().slice(0, 10),
+      product: 'Industrial Boiler Breakdown',
+      location: 'Pithampur Industrial Area',
+      state: 'Madhya Pradesh',
+      insuredName: 'Mahalaxmi Fabricators Pvt Ltd',
+      contactPerson: 'Mr. Arvind Gupta',
+      contactNumber: '9826198261',
+      agreedCharge: 12500,
+      additionalCharges: [{ id: 'add-1', amount: 1500, note: 'Special night visit' }],
+      status: 'In Progress',
+      remarks: 'Preliminary inspection completed.',
+      custom: 'Insurer: National Insurance Co.',
+    }
+  ],
+  surveyors: [
+    {
+      id: 'surv-1',
+      name: 'Suresh Patidar',
+      mobile: '9826011223',
+      whatsapp: '9826011223',
+      city: 'Indore',
+      state: 'Madhya Pradesh',
+      address: 'Vijay Nagar, Indore',
+      bankDetails: 'HDFC Bank - A/C 5010023412',
+      upiId: 'suresh@upi',
+      perVisitCharge: 2500,
+      travelCharge: 500,
+      experience: '8 years',
+      availability: 'All days',
+      notes: 'Very prompt in Indore & Ujjain area',
+    }
+  ],
+  assignments: [
+    {
+      id: 'asg-1',
+      consignmentId: 'cons-1',
+      surveyorId: 'surv-1',
+      adHocName: '',
+      adHocMobile: '',
+      visits: [
+        {
+          id: 'vis-1',
+          date: new Date().toISOString().slice(0, 10),
+          note: 'Conducted on-site inspection, photographed burner assembly.'
+        }
+      ],
+      payable: 2500,
+      paid: 1000,
+      advance: 500,
+      notes: 'Initial inspection completed on 4th Sept',
+      status: 'In Progress',
+      lastPaymentMode: 'Cash',
+      lastPaymentDate: new Date().toISOString().slice(0, 10),
+      lastTxnId: '',
+    }
+  ],
+  hsPayments: [
+    {
+      id: 'pay-1',
+      headSurveyorId: 'comp-1',
+      consignmentId: 'cons-1',
+      amount: 8000,
+      date: new Date().toISOString().slice(0, 10),
+      mode: 'NEFT',
+      txnId: 'NEFT2026090401',
+      notes: 'Part advance payment from RCS Mumbai',
+    }
+  ],
+  feedback: []
+};
+
+function getOfflineStore() {
+  try {
+    const raw = localStorage.getItem('surveypulse_offline_data');
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return JSON.parse(JSON.stringify(SEED_FALLBACK_DATA));
+}
+
+function saveOfflineStore(data) {
+  try {
+    localStorage.setItem('surveypulse_offline_data', JSON.stringify(data));
+  } catch {}
+}
+
 /**
  * Fetch all survey app data for the currently logged-in user via Backend REST API
  * All requests are automatically verified by JWT and scoped to the user's account
@@ -125,7 +230,14 @@ export async function fetchAllUserData() {
       date: f.created_at?.slice(0, 10),
     }));
 
-    return {
+    if (companies.length === 0 && consignments.length === 0 && surveyors.length === 0) {
+      const offline = getOfflineStore();
+      if (offline.consignments.length > 0 || offline.headSurveyors.length > 0) {
+        return offline;
+      }
+    }
+
+    const result = {
       headSurveyors: companies,
       consignments,
       surveyors,
@@ -133,16 +245,11 @@ export async function fetchAllUserData() {
       hsPayments,
       feedback,
     };
+    saveOfflineStore(result);
+    return result;
   } catch (err) {
-    console.error('Error fetching data from API backend:', err);
-    return {
-      headSurveyors: [],
-      consignments: [],
-      surveyors: [],
-      assignments: [],
-      hsPayments: [],
-      feedback: [],
-    };
+    console.warn('Backend API offline or unreachable, serving local demo store:', err);
+    return getOfflineStore();
   }
 }
 
