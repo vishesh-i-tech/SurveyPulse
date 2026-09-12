@@ -3,10 +3,11 @@ import {
   Home, FileText, Users, Building2, Search, MessageSquarePlus,
   Plus, X, ChevronRight, ChevronLeft, Phone, MapPin, IndianRupee,
   Check, Clock, AlertCircle, TrendingUp, Calendar, Edit2, Trash2,
-  MessageCircle, LogOut, User as UserIcon, Shield
+  MessageCircle, LogOut, User as UserIcon, Shield, Globe
 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import AuthScreens from "./components/auth/AuthScreens";
+import TargoLanding from "./components/landing/TargoLanding";
 import { 
   fetchAllUserData, 
   saveCompany, 
@@ -63,7 +64,7 @@ const pageWrap = {
 };
 
 /* ---------- generic small components ---------- */
-function TopBar({ title, onBack, right }) {
+function TopBar({ title, onBack, right, onViewLanding }) {
   const { user, profile, logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
 
@@ -82,6 +83,27 @@ function TopBar({ title, onBack, right }) {
 
       {user && (
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {onViewLanding && (
+            <button
+              onClick={onViewLanding}
+              style={{
+                ...iconBtnStyle,
+                background: C.paperDim,
+                border: `1px solid ${C.line}`,
+                borderRadius: 16,
+                padding: "4px 8px",
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: C.ink,
+                gap: 4
+              }}
+              title="View Landing Page"
+            >
+              <Globe size={13} color={C.navy} />
+              <span>Landing</span>
+            </button>
+          )}
+
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
             style={{
@@ -226,6 +248,8 @@ function MainApp() {
   const [detail, setDetail] = useState(null); // {type:'consignment'|'surveyor'|'headSurveyor', id}
   const [modal, setModal] = useState(null); // which add/edit sheet is open
   const [dbLoading, setDbLoading] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [viewLanding, setViewLanding] = useState(false);
 
   // Reload user's isolated data from backend REST API
   const reloadData = async () => {
@@ -239,6 +263,7 @@ function MainApp() {
   useEffect(() => {
     if (user) {
       reloadData();
+      setShowAuthModal(false);
     }
   }, [user]);
 
@@ -250,7 +275,8 @@ function MainApp() {
     setModal, 
     setTab, 
     user, 
-    role 
+    role,
+    onViewLanding: () => setViewLanding(true)
   };
 
   if (authLoading) {
@@ -261,12 +287,66 @@ function MainApp() {
     );
   }
 
-  if (!user) {
+  if (!user || viewLanding) {
     return (
-      <div style={pageWrap}>
-        <TopBar title="Survey Register" />
-        <AuthScreens />
-      </div>
+      <>
+        <TargoLanding 
+          user={user} 
+          onOpenAuth={() => setShowAuthModal(true)} 
+          onGoDashboard={() => setViewLanding(false)} 
+        />
+        {showAuthModal && (
+          <div 
+            onClick={() => setShowAuthModal(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: 100,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(17, 24, 39, 0.65)",
+              backdropFilter: "blur(6px)",
+              padding: 16,
+              boxSizing: "border-box"
+            }}
+          >
+            <div 
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: "relative",
+                width: "100%",
+                maxWidth: 440,
+                maxHeight: "90vh",
+                overflowY: "auto",
+                background: C.paper,
+                borderRadius: 16,
+                boxShadow: "0 20px 50px rgba(0,0,0,0.35)",
+                border: `1px solid ${C.line}`
+              }}
+            >
+              <div style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "16px 20px 0"
+              }}>
+                <div style={{ fontFamily: "'Roboto Slab', serif", fontSize: 16, fontWeight: 700, color: C.ink }}>
+                  SurveyPulse Portal
+                </div>
+                <button
+                  onClick={() => setShowAuthModal(false)}
+                  style={{ ...iconBtnStyle, padding: 4 }}
+                  aria-label="Close dialog"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <AuthScreens />
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -406,9 +486,13 @@ function Dashboard({ ctx }) {
 
   return (
     <>
-      <TopBar title="Survey Register" right={
-        <button onClick={() => setModal("newConsignment")} style={iconBtnStyle}><Plus size={22} /></button>
-      } />
+      <TopBar 
+        title="Survey Register" 
+        onViewLanding={ctx.onViewLanding}
+        right={
+          <button onClick={() => setModal("newConsignment")} style={iconBtnStyle}><Plus size={22} /></button>
+        } 
+      />
       <div style={{ padding: 16 }}>
         <div style={{ fontSize: 12.5, color: C.inkSoft, marginBottom: 10, fontWeight: 600 }}>TODAY · {fmtDate(today)}</div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 18 }}>
