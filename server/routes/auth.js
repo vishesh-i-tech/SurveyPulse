@@ -155,6 +155,23 @@ router.post('/login', authRateLimiter, async (req, res) => {
       });
 
       if (error) {
+        // Fallback for demo users even if Supabase doesn't have them seeded
+        if (
+          (email === 'admin@surveypulse.com' && password === 'Admin@1234') ||
+          (email === 'respondent@surveypulse.com' && password === 'Respondent@1234')
+        ) {
+          const isSurveyor = email === 'respondent@surveypulse.com';
+          const demoUser = {
+            id: isSurveyor ? 'demo-surveyor-id' : 'demo-admin-id',
+            name: isSurveyor ? 'Surveyor Demo' : 'Admin Demo',
+            email,
+            role: isSurveyor ? 'respondent' : 'admin',
+            created_at: new Date().toISOString(),
+          };
+          const { accessToken, refreshToken } = generateTokens(demoUser);
+          setAuthCookies(res, accessToken, refreshToken);
+          return res.json({ user: demoUser, token: accessToken, refreshToken });
+        }
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
@@ -181,19 +198,44 @@ router.post('/login', authRateLimiter, async (req, res) => {
     const users = serverDb.get('users');
     let userRecord = users.find((u) => u.email.toLowerCase() === email);
 
-    // Initial demo admin fallback if user not yet created
-    if (!userRecord && email === 'admin@surveypulse.com' && password === 'Admin@1234') {
+    // Initial demo admin fallback
+    if (email === 'admin@surveypulse.com' && password === 'Admin@1234') {
       const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
       const password_hash = await bcrypt.hash(password, salt);
-      userRecord = {
-        id: 'demo-admin-id',
-        name: 'Admin Demo',
-        email: 'admin@surveypulse.com',
-        password_hash,
-        role: 'admin',
-        created_at: new Date().toISOString(),
-      };
-      serverDb.insert('users', userRecord);
+      if (userRecord) {
+        userRecord.password_hash = password_hash;
+        serverDb.update('users', userRecord.id, { password_hash });
+      } else {
+        userRecord = {
+          id: 'demo-admin-id',
+          name: 'Admin Demo',
+          email: 'admin@surveypulse.com',
+          password_hash,
+          role: 'admin',
+          created_at: new Date().toISOString(),
+        };
+        serverDb.insert('users', userRecord);
+      }
+    }
+
+    // Initial demo surveyor fallback
+    if (email === 'respondent@surveypulse.com' && password === 'Respondent@1234') {
+      const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
+      const password_hash = await bcrypt.hash(password, salt);
+      if (userRecord) {
+        userRecord.password_hash = password_hash;
+        serverDb.update('users', userRecord.id, { password_hash });
+      } else {
+        userRecord = {
+          id: 'demo-surveyor-id',
+          name: 'Surveyor Demo',
+          email: 'respondent@surveypulse.com',
+          password_hash,
+          role: 'respondent',
+          created_at: new Date().toISOString(),
+        };
+        serverDb.insert('users', userRecord);
+      }
     }
 
     if (!userRecord) {

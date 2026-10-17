@@ -33,13 +33,20 @@ if (isSupabaseConfigured) {
 // -------------------------------------------------------------
 // Server-Side Local Storage Fallback Engine (when no live cloud keys configured)
 // -------------------------------------------------------------
-const DB_FILE = path.join(__dirname, '..', '..', '.server_db.json');
+const BUNDLED_DB = path.join(__dirname, '..', '..', '.server_db.json');
+const DB_FILE = process.env.VERCEL ? path.join('/tmp', '.server_db.json') : BUNDLED_DB;
 
 function readDb() {
   try {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       return JSON.parse(raw);
+    }
+    if (process.env.VERCEL && fs.existsSync(BUNDLED_DB)) {
+      const raw = fs.readFileSync(BUNDLED_DB, 'utf-8');
+      const parsed = JSON.parse(raw);
+      writeDb(parsed);
+      return parsed;
     }
   } catch (e) {
     console.error('Error reading server db file:', e);
@@ -67,16 +74,38 @@ function writeDb(data) {
 // Seed initial demo data for User A if file does not exist
 function initServerSeed() {
   const db = readDb();
-  if (db.users.length === 0) {
+  let changed = false;
+
+  if (!db.users) db.users = [];
+
+  if (!db.users.some(u => u.email.toLowerCase() === 'admin@surveypulse.com')) {
     const demoAdminId = 'demo-admin-id';
     db.users.push({
       id: demoAdminId,
       name: 'Admin Demo',
       email: 'admin@surveypulse.com',
-      password_hash: '$2a$10$w09Zk356.5YJdZpUvEaK8OHXj1e91C9/cK1s3jB1ZpM1e6C9j5ZKy', // Admin@1234
+      password_hash: '$2a$10$m1r.JBoVbaPm5GUY2hUAGOTFt6KNrJ0MgEv17g.b79TDOtONJL9KG', // Admin@1234
       role: 'admin',
       created_at: new Date().toISOString()
     });
+    changed = true;
+  }
+
+  if (!db.users.some(u => u.email.toLowerCase() === 'respondent@surveypulse.com')) {
+    const demoSurveyorId = 'demo-surveyor-id';
+    db.users.push({
+      id: demoSurveyorId,
+      name: 'Surveyor Demo',
+      email: 'respondent@surveypulse.com',
+      password_hash: '$2a$10$R.V5um5FazoLdKJFh3KT0ueKTEIOT9pcaVLPZBM6aYwiyUi0qVgci', // Respondent@1234
+      role: 'respondent',
+      created_at: new Date().toISOString()
+    });
+    changed = true;
+  }
+
+  if (db.companies.length === 0) {
+    const demoAdminId = 'demo-admin-id';
 
     db.companies.push({
       id: 'comp-1',
@@ -171,6 +200,11 @@ function initServerSeed() {
       created_at: new Date(Date.now() - 86400000 * 1).toISOString(),
     });
 
+    writeDb(db);
+    changed = false;
+  }
+
+  if (changed) {
     writeDb(db);
   }
 }

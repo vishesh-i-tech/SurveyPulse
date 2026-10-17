@@ -108,9 +108,11 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`🚀 SurveyPulse Hardened Backend running on http://localhost:${PORT}`);
-  console.log(`📡 Database mode: ${isSupabaseConfigured ? 'Supabase Live PostgreSQL' : 'Server Fallback Storage'}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`🚀 SurveyPulse Hardened Backend running on http://localhost:${PORT}`);
+    console.log(`📡 Database mode: ${isSupabaseConfigured ? 'Supabase Live PostgreSQL' : 'Server Fallback Storage'}`);
+  });
+}
 
 export default app;
