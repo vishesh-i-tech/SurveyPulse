@@ -1,26 +1,42 @@
-const API_BASE = '/api';
+import { getStoredToken, setStoredToken, getStoredUser, setStoredUser } from './offlineStorage';
 
-function getAuthToken() {
-  try {
-    return localStorage.getItem('surveypulse_auth_token') || null;
-  } catch {
-    return null;
+// Configurable API base URL: defaults to '/api' for web & vite proxy, or absolute URL for standalone mobile APK
+const envApiUrl = import.meta.env.VITE_API_URL || '';
+const API_BASE = envApiUrl ? `${envApiUrl.replace(/\/+$/, '')}/api` : '/api';
+
+export class NetworkError extends Error {
+  constructor(message = 'Network error: unable to connect to server') {
+    super(message);
+    this.name = 'NetworkError';
+    this.isNetworkError = true;
   }
+}
+
+let inMemoryToken = null;
+
+// Initialize token from storage
+getStoredToken().then(t => {
+  if (t) inMemoryToken = t;
+});
+
+export function getAuthToken() {
+  if (inMemoryToken) return inMemoryToken;
+  try {
+    const local = localStorage.getItem('surveypulse_auth_token');
+    if (local) {
+      inMemoryToken = local;
+      return local;
+    }
+  } catch {}
+  return null;
 }
 
 export function setAuthToken(token) {
-  try {
-    if (token) {
-      localStorage.setItem('surveypulse_auth_token', token);
-    } else {
-      localStorage.removeItem('surveypulse_auth_token');
-    }
-  } catch (e) {
-    console.error('Error saving auth token:', e);
-  }
+  inMemoryToken = token || null;
+  setStoredToken(token);
 }
 
-export async function apiRequest(endpoint, { method = 'GET', body, headers = {}, retryOn401 = true } = {}) {
+export async function apiRequest(endpoint, { method = 'GET', body, headers = {}, retryOn401 = true, timeoutMs = 8000 } = {}) {
   const token = getAuthToken();
   const config = {
     method,
@@ -36,8 +52,14 @@ export async function apiRequest(endpoint, { method = 'GET', body, headers = {},
     config.body = JSON.stringify(body);
   }
 
+  // Setup timeout controller to prevent hanging offline requests
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  config.signal = controller.signal;
+
   try {
     const res = await fetch(`${API_BASE}${endpoint}`, config);
+    clearTimeout(timeoutId);
     const data = await res.json().catch(() => ({}));
 
     // Auto-refresh token if 401 expired
@@ -52,22 +74,30 @@ export async function apiRequest(endpoint, { method = 'GET', body, headers = {},
         if (refreshRes.ok && refreshData.token) {
           setAuthToken(refreshData.token);
           // Retry original request once
-          return await apiRequest(endpoint, { method, body, headers, retryOn401: false });
+          return await apiRequest(endpoint, { method, body, headers, retryOn401: false, timeoutMs });
         }
       } catch {}
     }
 
     if (!res.ok) {
-      const errorMsg = data?.error || (res.status === 500 ? 'Backend server connection error. Please verify the backend is running.' : `Request failed with status ${res.status}`);
-      throw new Error(errorMsg);
+      const errorMsg = data?.error || (res.status === 500 ? 'Backend server connection error.' : `Request failed with status ${res.status}`);
+      const err = new Error(errorMsg);
+      err.status = res.status;
+      err.data = data;
+      throw err;
     }
 
     return data;
   } catch (err) {
-    if (err.message && !err.message.includes('failed with status')) {
+    clearTimeout(timeoutId);
+    // If it's an abort error or standard fetch connection error, wrap as NetworkError
+    if (err.name === 'AbortError' || err.message?.includes('Failed to fetch') || err.message?.includes('NetworkError') || !window.navigator.onLine) {
+      throw new NetworkError('Unable to connect to the backend server. You appear to be offline.');
+    }
+    if (err.status) {
       throw err;
     }
-    throw new Error('Unable to connect to the backend API server.');
+    throw new NetworkError(err.message || 'Unable to connect to backend server.');
   }
 }
 
@@ -81,6 +111,7 @@ export const authApi = {
       body: { name, email, password, confirmPassword, role },
     });
     if (data?.token) setAuthToken(data.token);
+    if (data?.user) setStoredUser(data.user);
     return data;
   },
 
@@ -90,6 +121,7 @@ export const authApi = {
       body: { email, password },
     });
     if (data?.token) setAuthToken(data.token);
+    if (data?.user) setStoredUser(data.user);
     return data;
   },
 
@@ -98,10 +130,24 @@ export const authApi = {
       await apiRequest('/auth/logout', { method: 'POST' });
     } catch {}
     setAuthToken(null);
+    setStoredUser(null);
   },
 
   async getMe() {
-    return await apiRequest('/auth/me');
+    try {
+      const data = await apiRequest('/auth/me');
+      if (data?.user) setStoredUser(data.user);
+      return data;
+    } catch (err) {
+      // If offline, check if we have a stored user session
+      if (err.isNetworkError) {
+        const storedUser = await getStoredUser();
+        if (storedUser) {
+          return { user: storedUser, offline: true };
+        }
+      }
+      throw err;
+    }
   },
 
   async forgotPassword(email) {

@@ -43,13 +43,17 @@ Copy `.env.example` to `.env.local`:
 cp .env.example .env.local
 ```
 
-Open `.env.local` and add your **Supabase** credentials:
+Open `.env.local` and add your credentials:
 ```env
+# Optional Cloud Database (Supabase)
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
+
+# Optional Google Drive Cloud Backup (Phase 3)
+VITE_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 ```
 
-> 💡 **Note**: If you don't configure credentials immediately, the app will automatically run in **Local Demo / Fallback Mode** with seeded mock surveys and 1-click test accounts so you can preview everything instantly!
+> 💡 **Note**: If you don't configure credentials immediately, the app will automatically run in **Local Fallback Mode** with local JSON storage, local `.surveybackup` export/import, and offline-first persistence without crashing!
 
 ---
 
@@ -85,6 +89,35 @@ npm run dev
 Visit `http://localhost:5173` in your browser.
 
 ---
+
+### 6. Google Drive Backup & Restore UI (Phase 4)
+
+SurveyPulse provides a dedicated, hardened Google Drive Backup & Restore interface accessible directly from the **Settings / More** screen:
+
+1. Tap **More** in the bottom navigation.
+2. Under **Backup & Data Storage**, tap **Google Drive Backup & Restore**.
+3. **Connect Account**: Authorize your Google account using the least-privilege `drive.appdata` scope (hidden private app folder).
+4. **Manual Backup**: Tap **Back Up to Drive Now** to create a cryptographically signed SHA-256 backup payload and upload it to Google Drive.
+5. **Restore with Rollback Protection**:
+   - Tap **Restore from Drive** on any available cloud backup.
+   - The backup payload is downloaded and verified against its SHA-256 integrity digest.
+   - An itemized side-by-side comparison table displays current local records versus incoming backup records.
+   - Upon confirmation, an automatic pre-restore safety snapshot is created. If any write failure occurs, your existing local records are 100% restored.
+6. **Localization**: Fully translated in both **English** and **हिन्दी (Hindi)**.
+
+---
+
+### 7. Run Automated Test Suite
+
+```bash
+npm test
+```
+
+Executes the 30 automated unit and integration tests covering:
+1. `backupEngine.test.js` (10 tests): Canonical JSON serialization, Web Crypto SHA-256 integrity verification, credential stripping, and rollback safety.
+2. `googleDriveService.test.js` (11 tests): OAuth session management, appDataFolder operations, multipart upload, integrity verification, safe pruning, and read-only upload guarantees.
+3. `backupUIIntegration.test.js` (9 tests): Complete English/Hindi localization parity, OAuth state lifecycle, pre-restore validation comparison, and safety rollback guarantees.
+
 
 ## 🧪 Testing Accounts (Demo / Fallback Mode)
 

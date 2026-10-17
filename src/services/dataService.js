@@ -7,12 +7,19 @@ import {
   visitsApi,
   feedbackApi,
 } from './apiClient';
+import {
+  getCachedUserData,
+  setCachedUserData,
+} from './offlineStorage';
+import {
+  executeWithOfflineSupport,
+} from './syncManager';
 
 /**
  * Fetch all survey app data for the currently logged-in user via Backend REST API
- * All requests are automatically verified by JWT and scoped to the user's account
+ * Automatically caches fetched data and falls back to cached data when offline.
  */
-export async function fetchAllUserData() {
+export async function fetchAllUserData(userId = 'default_user') {
   try {
     const [
       companiesData,
@@ -23,14 +30,25 @@ export async function fetchAllUserData() {
       paymentsData,
       feedbackData,
     ] = await Promise.all([
-      companiesApi.getAll().catch(() => []),
-      consignmentsApi.getAll().catch(() => []),
-      surveyorsApi.getAll().catch(() => []),
-      assignmentsApi.getAll().catch(() => []),
-      visitsApi.getAll().catch(() => []),
-      paymentsApi.getAll().catch(() => []),
-      feedbackApi.getAll().catch(() => []),
+      companiesApi.getAll().catch(() => null),
+      consignmentsApi.getAll().catch(() => null),
+      surveyorsApi.getAll().catch(() => null),
+      assignmentsApi.getAll().catch(() => null),
+      visitsApi.getAll().catch(() => null),
+      paymentsApi.getAll().catch(() => null),
+      feedbackApi.getAll().catch(() => null),
     ]);
+
+    // If all failed / null (e.g. offline), fall back directly to cached data
+    if (
+      companiesData === null &&
+      consignmentsData === null &&
+      surveyorsData === null &&
+      assignmentsData === null
+    ) {
+      const cached = await getCachedUserData(userId);
+      if (cached) return cached;
+    }
 
     const companies = (companiesData || []).map(c => ({
       id: c.id,
@@ -125,7 +143,7 @@ export async function fetchAllUserData() {
       date: f.created_at?.slice(0, 10),
     }));
 
-    return {
+    const formattedData = {
       headSurveyors: companies,
       consignments,
       surveyors,
@@ -133,8 +151,15 @@ export async function fetchAllUserData() {
       hsPayments,
       feedback,
     };
+
+    // Cache the latest server response for offline access
+    await setCachedUserData(userId, formattedData);
+    return formattedData;
   } catch (err) {
-    console.error('Error fetching data from API backend:', err);
+    console.error('Error fetching data from API backend, loading cached data:', err);
+    const cached = await getCachedUserData(userId);
+    if (cached) return cached;
+
     return {
       headSurveyors: [],
       consignments: [],
@@ -149,7 +174,7 @@ export async function fetchAllUserData() {
 // -------------------------------------------------------------
 // Mutators: Companies
 // -------------------------------------------------------------
-export async function saveCompany(company) {
+export async function saveCompany(company, userId = 'default_user') {
   const payload = {
     name: company.name,
     contact_person: company.contactPerson || null,
@@ -162,16 +187,19 @@ export async function saveCompany(company) {
     notes: company.notes || null,
   };
 
-  if (company.id) {
-    return await companiesApi.update(company.id, payload);
-  }
-  return await companiesApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'saveCompany',
+    apiCall: () => (company.id ? companiesApi.update(company.id, payload) : companiesApi.create(payload)),
+    payload,
+    entityId: company.id,
+    userId,
+  });
 }
 
 // -------------------------------------------------------------
 // Mutators: Consignments
 // -------------------------------------------------------------
-export async function saveConsignment(consignment) {
+export async function saveConsignment(consignment, userId = 'default_user') {
   const payload = {
     company_id: consignment.headSurveyorId || null,
     ref_id: consignment.refId || null,
@@ -189,16 +217,19 @@ export async function saveConsignment(consignment) {
     custom: consignment.custom || null,
   };
 
-  if (consignment.id) {
-    return await consignmentsApi.update(consignment.id, payload);
-  }
-  return await consignmentsApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'saveConsignment',
+    apiCall: () => (consignment.id ? consignmentsApi.update(consignment.id, payload) : consignmentsApi.create(payload)),
+    payload,
+    entityId: consignment.id,
+    userId,
+  });
 }
 
 // -------------------------------------------------------------
 // Mutators: Surveyors
 // -------------------------------------------------------------
-export async function saveSurveyor(surveyor) {
+export async function saveSurveyor(surveyor, userId = 'default_user') {
   const payload = {
     name: surveyor.name,
     mobile: surveyor.mobile || null,
@@ -215,16 +246,19 @@ export async function saveSurveyor(surveyor) {
     notes: surveyor.notes || null,
   };
 
-  if (surveyor.id) {
-    return await surveyorsApi.update(surveyor.id, payload);
-  }
-  return await surveyorsApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'saveSurveyor',
+    apiCall: () => (surveyor.id ? surveyorsApi.update(surveyor.id, payload) : surveyorsApi.create(payload)),
+    payload,
+    entityId: surveyor.id,
+    userId,
+  });
 }
 
 // -------------------------------------------------------------
 // Mutators: Assignments & Visits
 // -------------------------------------------------------------
-export async function saveAssignment(assignment) {
+export async function saveAssignment(assignment, userId = 'default_user') {
   const payload = {
     consignment_id: assignment.consignmentId,
     surveyor_id: assignment.surveyorId || null,
@@ -241,20 +275,30 @@ export async function saveAssignment(assignment) {
     visits: assignment.visits || [],
   };
 
-  if (assignment.id) {
-    return await assignmentsApi.update(assignment.id, payload);
-  }
-  return await assignmentsApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'saveAssignment',
+    apiCall: () => (assignment.id ? assignmentsApi.update(assignment.id, payload) : assignmentsApi.create(payload)),
+    payload,
+    entityId: assignment.id,
+    userId,
+  });
 }
 
-export async function deleteAssignment(assignmentId) {
-  return await assignmentsApi.delete(assignmentId);
+export async function deleteAssignment(assignmentId, userId = 'default_user') {
+  return await executeWithOfflineSupport({
+    actionType: 'deleteAssignment',
+    apiCall: () => assignmentsApi.delete(assignmentId),
+    payload: {},
+    entityId: assignmentId,
+    userId,
+    isDelete: true,
+  });
 }
 
 // -------------------------------------------------------------
 // Mutators: Payments
 // -------------------------------------------------------------
-export async function savePayment(payment) {
+export async function savePayment(payment, userId = 'default_user') {
   const payload = {
     consignment_id: payment.consignmentId || null,
     head_surveyor_id: payment.headSurveyorId || null,
@@ -265,20 +309,29 @@ export async function savePayment(payment) {
     notes: payment.notes || null,
   };
 
-  if (payment.id) {
-    return await paymentsApi.update(payment.id, payload);
-  }
-  return await paymentsApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'savePayment',
+    apiCall: () => (payment.id ? paymentsApi.update(payment.id, payload) : paymentsApi.create(payload)),
+    payload,
+    entityId: payment.id,
+    userId,
+  });
 }
 
 // -------------------------------------------------------------
 // Mutators: Feedback
 // -------------------------------------------------------------
-export async function saveFeedback(feedback) {
+export async function saveFeedback(feedback, userId = 'default_user') {
   const payload = {
     type: feedback.type || 'Suggestion',
     message: feedback.message,
   };
 
-  return await feedbackApi.create(payload);
+  return await executeWithOfflineSupport({
+    actionType: 'saveFeedback',
+    apiCall: () => feedbackApi.create(payload),
+    payload,
+    entityId: feedback.id,
+    userId,
+  });
 }
