@@ -1,9 +1,13 @@
+import { Capacitor } from '@capacitor/core';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 
 /**
  * Check if Biometric Authentication (Fingerprint / Face ID) is supported & enrolled on device.
  */
 export async function checkBiometricsAvailable() {
+  if (!Capacitor.isNativePlatform()) {
+    return { isAvailable: false, biometryType: null };
+  }
   try {
     const res = await NativeBiometric.isAvailable();
     return {
@@ -11,10 +15,6 @@ export async function checkBiometricsAvailable() {
       biometryType: res.biometryType,
     };
   } catch (e) {
-    // If running in pure web browser, check WebAuthn
-    if (typeof window !== 'undefined' && window.PublicKeyCredential) {
-      return { isAvailable: true, biometryType: 'WebAuthn' };
-    }
     return { isAvailable: false, biometryType: null };
   }
 }
@@ -27,6 +27,9 @@ export async function authenticateWithBiometrics({
   title = 'Biometric Unlock',
   subtitle = 'Fingerprint or Face ID',
 } = {}) {
+  if (!Capacitor.isNativePlatform()) {
+    return { success: false, error: 'Biometrics only available on native device.' };
+  }
   try {
     await NativeBiometric.verifyIdentity({
       reason,

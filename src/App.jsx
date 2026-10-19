@@ -2,14 +2,16 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Home, FileText, Users, Building2, Search, MessageSquarePlus,
   Plus, X, ChevronRight, ChevronLeft, Phone, MapPin, IndianRupee,
-  Check, Clock, AlertCircle, TrendingUp, Calendar, Edit2, Trash2,
+  Check, CheckCircle2, Clock, AlertCircle, TrendingUp, TrendingDown, Calendar, Edit2, Trash2,
   MessageCircle, LogOut, User as UserIcon, Shield, Mic, MicOff,
-  Printer, Share2, Camera, Image, Download, Upload, Moon, Sun,
-  Lock, RefreshCw, HardDrive, Globe, Settings, Cloud
+  Printer, Share2, Camera, Image, Download, Upload, Eye,
+  Lock, RefreshCw, HardDrive, Globe, Settings, Cloud, Contact, Sparkles
 } from "lucide-react";
 import { LocalAuthProvider, useLocalAuth } from "./context/LocalAuthContext";
 import LocalAuthScreen from "./components/auth/LocalAuthScreen";
 import GoogleDriveModal from "./components/backup/GoogleDriveModal";
+import InteractiveTutorial from "./components/common/InteractiveTutorial";
+import { pickContact } from "./services/contactPickerService";
 import { translations } from "./utils/i18n";
 import { startSpeechRecognition, isSpeechSupported } from "./utils/speechRecognition";
 import { printConsignmentSlip, openWhatsAppJobShare } from "./utils/pdfGenerator";
@@ -48,49 +50,49 @@ const inr = (n) => "₹" + (Number(n) || 0).toLocaleString("en-IN");
 
 const STATUSES = ["New", "Surveyor Assigned", "Visit Scheduled", "In Progress", "JIR Received", "Completed", "Payment Pending", "Closed"];
 const STATUS_COLOR = {
-  "New": "#7A6A45", "Surveyor Assigned": "#5B6FA8", "Visit Scheduled": "#5B6FA8",
-  "In Progress": "#C08829", "JIR Received": "#C08829", "Completed": "#3F6B4F",
-  "Payment Pending": "#B23A34", "Closed": "#5A5646",
+  "New": "#6366F1", "Surveyor Assigned": "#3B82F6", "Visit Scheduled": "#8B5CF6",
+  "In Progress": "#F59E0B", "JIR Received": "#06B6D4", "Completed": "#10B981",
+  "Payment Pending": "#EF4444", "Closed": "#64748B",
 };
 const PAY_MODES = ["Cash", "UPI", "Bank Transfer", "Cheque", "Other"];
 const ASG_STATUSES = ["Assigned", "In Progress", "Completed", "Cancelled"];
-const ASG_STATUS_COLOR = { "Assigned": "#5B6FA8", "In Progress": "#C08829", "Completed": "#3F6B4F", "Cancelled": "#9A3B33" };
+const ASG_STATUS_COLOR = { "Assigned": "#6366F1", "In Progress": "#F59E0B", "Completed": "#10B981", "Cancelled": "#EF4444" };
 
 const asgName = (data, a) => {
   const sv = (data.surveyors || []).find((s) => s.id === a.surveyorId);
   return sv?.name || a.adHocName || "Unnamed surveyor";
 };
 
-/* ---------- THEME DESIGN TOKENS ---------- */
-function getThemeTokens(isDark) {
-  if (isDark) {
-    return {
-      paper: "#0F172A",
-      paperDim: "#1E293B",
-      ink: "#F8FAFC",
-      inkSoft: "#94A3B8",
-      line: "#334155",
-      navy: "#38BDF8",
-      ochre: "#FBBF24",
-      green: "#34D399",
-      red: "#F87171",
-      card: "#1E293B",
-      inputBg: "#0F172A",
-      isDark: true,
-    };
-  }
+/* ---------- THEME DESIGN TOKENS (LIGHT SOFT LAVENDER/INDIGO & CLEAN MOBILE UI) ---------- */
+function getThemeTokens() {
   return {
-    paper: "#F5F1E7",
-    paperDim: "#EDE7D8",
-    ink: "#20283B",
-    inkSoft: "#5B5A4E",
-    line: "#DAD2BC",
-    navy: "#243352",
-    ochre: "#C08829",
-    green: "#3F6B4F",
-    red: "#B23A34",
-    card: "#FFFDF7",
+    paper: "#F8F9FD",
+    paperDim: "#EFF2F7",
+    ink: "#1E293B",
+    inkSoft: "#64748B",
+    line: "#E9EDF5",
+    navy: "#4F46E5",
+    primary: "#4F46E5",
+    primarySoft: "#EEF2FF",
+    primaryGradient: "linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)",
+    blue: "#3B82F6",
+    blueSoft: "#EFF6FF",
+    accent: "#6366F1",
+    ochre: "#D97706",
+    amberSoft: "#FFFBEB",
+    green: "#10B981",
+    greenSoft: "#ECFDF5",
+    red: "#EF4444",
+    redSoft: "#FEF2F2",
+    purple: "#8B5CF6",
+    purpleSoft: "#F5F3FF",
+    card: "#FFFFFF",
+    cardSoft: "#F8FAFC",
     inputBg: "#FFFFFF",
+    heroBg: "#FFFFFF",
+    heroGradient: "linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%)",
+    cardShadow: "0 2px 12px rgba(80, 70, 229, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02)",
+    elevatedShadow: "0 8px 24px rgba(80, 70, 229, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02)",
     isDark: false,
   };
 }
@@ -185,55 +187,100 @@ function TypeableDateInput({ value, onChange, C, placeholder = "YYYY-MM-DD" }) {
   );
 }
 
-/* ---------- GENERIC COMPONENTS ---------- */
-function TopBar({ title, onBack, right, ctx }) {
-  const { user, lockApp } = useLocalAuth();
-  const { theme, setTheme, C, t } = ctx;
+/* ---------- CHOOSE FROM CONTACTS BUTTON ---------- */
+function ContactPickerBtn({ onContactSelected, C, label = "Choose from Contacts", style }) {
+  const [loading, setLoading] = useState(false);
 
-  const toggleTheme = async () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    await saveSettings({ ...ctx.settings, theme: next });
+  const handlePick = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const result = await pickContact();
+      if (result.cancelled) {
+        return;
+      }
+      if (!result.supported && result.message) {
+        alert(result.message);
+        return;
+      }
+      if (result.error && result.message) {
+        alert(result.message);
+        return;
+      }
+      if (result.name || result.phoneNumber) {
+        onContactSelected({ name: result.name, phoneNumber: result.phoneNumber });
+      }
+    } catch (err) {
+      console.warn("Contact pick error:", err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
+    <button
+      type="button"
+      onClick={handlePick}
+      disabled={loading}
+      title="Choose contact from device phonebook"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        background: C.isDark ? "rgba(99, 102, 241, 0.16)" : "#EEF2FF",
+        border: `1px solid ${C.isDark ? "rgba(99, 102, 241, 0.3)" : "#C7D2FE"}`,
+        color: C.primary,
+        borderRadius: 9999,
+        padding: "5px 12px",
+        fontSize: 12,
+        fontWeight: 700,
+        cursor: "pointer",
+        transition: "all 0.18s ease",
+        ...style,
+      }}
+    >
+      <Contact size={14} strokeWidth={2.2} />
+      <span>{loading ? "Opening Contacts…" : label}</span>
+    </button>
+  );
+}
+
+/* ---------- GENERIC COMPONENTS ---------- */
+function TopBar({ title, onBack, right, ctx }) {
+  const { user, lockApp } = useLocalAuth();
+  const { C, t } = ctx;
+
+  return (
     <div style={{
-      position: "sticky", top: 0, zIndex: 30, background: C.paper,
-      borderBottom: `1px solid ${C.line}`, padding: "12px 16px", minHeight: 56,
-      display: "flex", alignItems: "center", gap: 10, boxSizing: "border-box",
+      position: "sticky", top: 0, zIndex: 30,
+      background: "rgba(248, 249, 253, 0.92)",
+      backdropFilter: "blur(16px)",
+      WebkitBackdropFilter: "blur(16px)",
+      borderBottom: `1px solid ${C.line}`, padding: "12px 18px", minHeight: 60,
+      display: "flex", alignItems: "center", gap: 12, boxSizing: "border-box",
       paddingTop: "max(12px, env(safe-area-inset-top))",
     }}>
       {onBack && (
         <button onClick={onBack} style={{ ...iconBtnStyle, color: C.ink }}><ChevronLeft size={22} /></button>
       )}
-      <div style={{ fontFamily: "'Roboto Slab', serif", fontSize: 18, fontWeight: 700, flex: 1, letterSpacing: -0.2, color: C.ink }}>
+      <div style={{ fontSize: 18, fontWeight: 800, flex: 1, letterSpacing: -0.3, color: C.ink }}>
         {title}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        {/* Theme toggle */}
-        <button
-          onClick={toggleTheme}
-          title="Toggle Dark / Light Theme"
-          style={{
-            background: C.paperDim, border: `1px solid ${C.line}`, borderRadius: 16,
-            padding: "5px 8px", color: C.ink, cursor: "pointer", display: "flex", alignItems: "center"
-          }}
-        >
-          {theme === 'dark' ? <Sun size={14} color="#FBBF24" /> : <Moon size={14} />}
-        </button>
-
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         {/* Quick Lock Button */}
         {user && (
           <button
+            id="quick-lock-btn"
             onClick={lockApp}
             title={t.lockApp}
             style={{
-              background: C.paperDim, border: `1px solid ${C.line}`, borderRadius: 16,
-              padding: "5px 8px", color: C.ink, cursor: "pointer", display: "flex", alignItems: "center"
+              background: C.card, border: `1px solid ${C.line}`, borderRadius: 9999,
+              padding: "6px 10px", color: C.ink, cursor: "pointer", display: "flex", alignItems: "center",
+              boxShadow: "0 1px 4px rgba(0,0,0,0.03)"
             }}
           >
-            <Lock size={14} />
+            <Lock size={15} color={C.primary} />
           </button>
         )}
 
@@ -250,10 +297,10 @@ const iconBtnStyle = {
 
 function Field({ label, required, children, rightAction, C }) {
   return (
-    <div style={{ marginBottom: 14 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
-        <div style={{ fontSize: 12.5, color: C?.inkSoft || "#5B5A4E", fontWeight: 600 }}>
-          {label}{required && <span style={{ color: "#B23A34" }}> *</span>}
+    <div style={{ marginBottom: 15 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <div style={{ fontSize: 12.5, color: C?.inkSoft || "#64748B", fontWeight: 600 }}>
+          {label}{required && <span style={{ color: "#EF4444" }}> *</span>}
         </div>
         {rightAction}
       </div>
@@ -265,8 +312,9 @@ function Field({ label, required, children, rightAction, C }) {
 function Chip({ children, color }) {
   return (
     <span style={{
-      display: "inline-block", padding: "3px 9px", borderRadius: 20, fontSize: 11.5,
-      fontWeight: 600, color: "#fff", background: color || "#5B5A4E", whiteSpace: "nowrap",
+      display: "inline-block", padding: "4px 10px", borderRadius: 9999, fontSize: 11.5,
+      fontWeight: 700, color: "#fff", background: color || "#64748B", whiteSpace: "nowrap",
+      boxShadow: "0 2px 6px rgba(0,0,0,0.06)",
     }}>{children}</span>
   );
 }
@@ -274,8 +322,10 @@ function Chip({ children, color }) {
 function Card({ children, onClick, style, C }) {
   return (
     <div onClick={onClick} style={{
-      background: C?.card || "#FFFDF7", border: `1px solid ${C?.line || "#DAD2BC"}`, borderRadius: 12,
-      padding: 14, marginBottom: 10, cursor: onClick ? "pointer" : "default", ...style,
+      background: C?.card || "#FFFFFF", border: `1px solid ${C?.line || "#E9EDF5"}`, borderRadius: 20,
+      padding: "16px 18px", marginBottom: 12, cursor: onClick ? "pointer" : "default",
+      boxShadow: C?.cardShadow || "0 2px 12px rgba(80, 70, 229, 0.04)",
+      transition: "all 0.15s ease-in-out", ...style,
     }}>{children}</div>
   );
 }
@@ -283,9 +333,13 @@ function Card({ children, onClick, style, C }) {
 function PrimaryBtn({ children, onClick, style, disabled, C }) {
   return (
     <button onClick={onClick} disabled={disabled} style={{
-      width: "100%", padding: "12px", borderRadius: 10, border: "none",
-      background: disabled ? "#B9B29A" : (C?.navy || "#243352"), color: "#fff", fontSize: 15, fontWeight: 600,
-      cursor: disabled ? "default" : "pointer", ...style,
+      width: "100%", padding: "13px 20px", borderRadius: 9999, border: "none",
+      background: disabled
+        ? (C?.isDark ? "#334155" : "#E2E8F0")
+        : (C?.primaryGradient || "linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)"),
+      color: "#ffffff", fontSize: 14.5, fontWeight: 700, letterSpacing: 0.2,
+      boxShadow: disabled ? "none" : (C?.isDark ? "0 4px 16px rgba(99, 102, 241, 0.3)" : "0 4px 14px rgba(79, 70, 229, 0.25)"),
+      cursor: disabled ? "default" : "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, ...style,
     }}>{children}</button>
   );
 }
@@ -293,9 +347,10 @@ function PrimaryBtn({ children, onClick, style, disabled, C }) {
 function GhostBtn({ children, onClick, style, color, C }) {
   return (
     <button onClick={onClick} style={{
-      padding: "9px 14px", borderRadius: 10, border: `1px solid ${C?.line || "#DAD2BC"}`,
-      background: "transparent", color: color || (C?.ink || "#20283B"), fontSize: 13, fontWeight: 600,
-      cursor: "pointer", ...style,
+      padding: "10px 18px", borderRadius: 9999, border: `1.5px solid ${C?.line || "#E9EDF5"}`,
+      background: C?.card || "transparent", color: color || (C?.ink || "#1E293B"), fontSize: 13, fontWeight: 600,
+      boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
+      cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, ...style,
     }}>{children}</button>
   );
 }
@@ -306,21 +361,23 @@ function Sheet({ title, onClose, children, C }) {
       position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "flex-end",
       justifyContent: "center",
     }}>
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15, 23, 42, 0.65)" }} />
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(15, 23, 42, 0.55)", backdropFilter: "blur(4px)" }} />
       <div style={{
-        position: "relative", width: "100%", maxWidth: 480, maxHeight: "88vh",
-        background: C.paper, borderRadius: "18px 18px 0 0", overflowY: "auto",
-        boxShadow: "0 -8px 30px rgba(0,0,0,0.3)", boxSizing: "border-box",
+        position: "relative", width: "100%", maxWidth: 500, maxHeight: "88vh",
+        background: C.paper, borderRadius: "26px 26px 0 0", overflowY: "auto",
+        boxShadow: "0 -10px 40px rgba(0,0,0,0.3)", boxSizing: "border-box",
       }}>
+        {/* Drag handle pill */}
+        <div style={{ width: 44, height: 4, borderRadius: 9999, background: C.line, margin: "10px auto 4px" }} />
         <div style={{
-          position: "sticky", top: 0, background: C.paper, padding: "16px 16px 12px",
+          position: "sticky", top: 0, background: C.paper, padding: "12px 18px 12px",
           borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center",
           justifyContent: "space-between", zIndex: 5,
         }}>
-          <div style={{ fontFamily: "'Roboto Slab', serif", fontSize: 17, fontWeight: 700, color: C.ink }}>{title}</div>
+          <div style={{ fontSize: 17, fontWeight: 800, color: C.ink }}>{title}</div>
           <button onClick={onClose} style={{ ...iconBtnStyle, color: C.ink }}><X size={20} /></button>
         </div>
-        <div style={{ padding: 16 }}>{children}</div>
+        <div style={{ padding: 18 }}>{children}</div>
       </div>
     </div>
   );
@@ -330,9 +387,14 @@ function EmptyState({ icon, text, sub, C }) {
   const Icon = icon;
   return (
     <div style={{ textAlign: "center", padding: "48px 20px", color: C.inkSoft }}>
-      <Icon size={32} style={{ opacity: 0.5, marginBottom: 10 }} />
-      <div style={{ fontSize: 14.5, fontWeight: 600, color: C.ink }}>{text}</div>
-      {sub && <div style={{ fontSize: 12.5, marginTop: 4 }}>{sub}</div>}
+      <div style={{
+        width: 56, height: 56, borderRadius: 28, background: C.primarySoft,
+        color: C.primary, display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 12,
+      }}>
+        <Icon size={28} />
+      </div>
+      <div style={{ fontSize: 15, fontWeight: 700, color: C.ink }}>{text}</div>
+      {sub && <div style={{ fontSize: 13, marginTop: 4, color: C.inkSoft }}>{sub}</div>}
     </div>
   );
 }
@@ -343,11 +405,12 @@ function MainApp() {
   const [data, setData] = useState(null);
   const [settings, setSettings] = useState({ language: 'en', theme: 'light', uninstallProtection: false });
   const [lang, setLang] = useState('en');
-  const [theme, setTheme] = useState('light');
   const [tab, setTab] = useState("dashboard");
   const [detail, setDetail] = useState(null);
   const [modal, setModal] = useState(null);
   const [dbLoading, setDbLoading] = useState(true);
+  const [tutorialActive, setTutorialActive] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
 
   // Load app data & settings on launch
   const reloadData = async () => {
@@ -355,7 +418,6 @@ function MainApp() {
     setData(d);
     setSettings(s);
     if (s.language) setLang(s.language);
-    if (s.theme) setTheme(s.theme);
     setDbLoading(false);
   };
 
@@ -363,7 +425,48 @@ function MainApp() {
     reloadData();
   }, []);
 
-  const C = useMemo(() => getThemeTokens(theme === 'dark'), [theme]);
+  // Auto-launch guided tutorial on first login if not yet completed
+  useEffect(() => {
+    if (!authLoading && !dbLoading && user && !isLocked) {
+      if (settings && settings.tutorialCompleted === false) {
+        setTutorialStep(0);
+        setTutorialActive(true);
+      }
+    }
+  }, [authLoading, dbLoading, user, isLocked, settings?.tutorialCompleted]);
+
+  const handleTutorialStepChange = (newStep, targetTab) => {
+    setTutorialStep(newStep);
+    if (targetTab) {
+      setTab(targetTab);
+    }
+  };
+
+  const handleTutorialComplete = async () => {
+    setTutorialActive(false);
+    setTab("dashboard");
+    const updated = { ...settings, tutorialCompleted: true };
+    setSettings(updated);
+    await saveSettings(updated);
+  };
+
+  const handleTutorialSkip = async () => {
+    setTutorialActive(false);
+    setTab("dashboard");
+    const updated = { ...settings, tutorialCompleted: true };
+    setSettings(updated);
+    await saveSettings(updated);
+  };
+
+  const handleReplayTutorial = () => {
+    setDetail(null);
+    setModal(null);
+    setTab("dashboard");
+    setTutorialStep(0);
+    setTutorialActive(true);
+  };
+
+  const C = useMemo(() => getThemeTokens(), []);
   const t = useMemo(() => translations[lang] || translations.en, [lang]);
 
   const ctx = {
@@ -371,8 +474,7 @@ function MainApp() {
     settings,
     lang,
     setLang,
-    theme,
-    setTheme,
+    theme: 'light',
     C,
     t,
     reloadData,
@@ -380,12 +482,14 @@ function MainApp() {
     setModal,
     setTab,
     user,
+    onReplayTutorial: handleReplayTutorial,
   };
 
   const pageWrap = {
-    maxWidth: 480, margin: "0 auto", minHeight: "100vh",
+    maxWidth: 500, margin: "0 auto", minHeight: "100vh",
     background: C.paper, color: C.ink, fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
-    paddingBottom: 84, position: "relative", boxSizing: "border-box",
+    paddingBottom: 96, position: "relative", boxSizing: "border-box",
+    boxShadow: C.isDark ? "0 0 60px rgba(0, 0, 0, 0.7)" : "0 0 45px rgba(15, 23, 42, 0.08)",
   };
 
   if (authLoading || dbLoading) {
@@ -445,6 +549,17 @@ function MainApp() {
       {modal?.type === "addVisit" && <AddVisitSheet ctx={ctx} assignmentId={modal.assignmentId} onClose={() => setModal(null)} />}
       {modal === "feedback" && <FeedbackSheet ctx={ctx} onClose={() => setModal(null)} />}
       {modal === "googleDriveBackup" && <GoogleDriveModal ctx={ctx} onClose={() => setModal(null)} />}
+
+      {/* Interactive Guided Tour */}
+      <InteractiveTutorial
+        active={tutorialActive}
+        step={tutorialStep}
+        onStepChange={handleTutorialStepChange}
+        onComplete={handleTutorialComplete}
+        onSkip={handleTutorialSkip}
+        C={C}
+        lang={lang}
+      />
     </div>
   );
 }
@@ -471,20 +586,36 @@ function BottomNav({ tab, setTab, ctx }) {
   return (
     <div style={{
       position: "fixed", bottom: 0, left: "50%", transform: "translateX(-50%)",
-      width: "100%", maxWidth: 480, background: C.card, borderTop: `1px solid ${C.line}`,
-      display: "flex", zIndex: 20, boxSizing: "border-box",
-      paddingBottom: "max(6px, env(safe-area-inset-bottom))",
+      width: "100%", maxWidth: 500,
+      background: C.isDark ? "rgba(30, 41, 59, 0.94)" : "rgba(255, 255, 255, 0.94)",
+      backdropFilter: "blur(20px)",
+      WebkitBackdropFilter: "blur(20px)",
+      borderTop: `1px solid ${C.line}`,
+      display: "flex", zIndex: 30, boxSizing: "border-box",
+      padding: "8px 10px max(8px, env(safe-area-inset-bottom))",
+      boxShadow: "0 -4px 20px rgba(0, 0, 0, 0.04)",
     }}>
       {items.map((it) => {
         const Icon = it.icon;
         const active = tab === it.key;
         return (
-          <button key={it.key} onClick={() => setTab(it.key)} style={{
-            flex: 1, background: "none", border: "none", padding: "8px 0 6px",
+          <button
+            key={it.key}
+            id={`bottom-tab-${it.key}`}
+            data-tab={it.key}
+            onClick={() => setTab(it.key)}
+            style={{
+            flex: 1,
+            background: active ? C.primarySoft : "none",
+            border: "none",
+            borderRadius: 14,
+            padding: "7px 2px",
             display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
-            color: active ? C.navy : C.inkSoft, cursor: "pointer",
+            color: active ? C.primary : C.inkSoft,
+            cursor: "pointer",
+            transition: "all 0.18s ease",
           }}>
-            <Icon size={20} strokeWidth={active ? 2.5 : 1.8} />
+            <Icon size={20} strokeWidth={active ? 2.4 : 1.8} />
             <span style={{ fontSize: 10.5, fontWeight: active ? 700 : 500 }}>{it.label}</span>
           </button>
         );
@@ -544,45 +675,500 @@ function Dashboard({ ctx }) {
   });
   const totalProfit = totalAmount - surveyorExpense;
   const pendingCollection = Math.max(0, totalAmount - received);
+  const pendingSurveyor = Math.max(0, surveyorExpense - surveyorPaid);
+  const collectionRate = totalAmount > 0 ? Math.round((received / totalAmount) * 100) : 0;
+  const settlementRate = surveyorExpense > 0 ? Math.round((surveyorPaid / surveyorExpense) * 100) : 0;
+  const profitMarginPct = totalAmount > 0 ? Math.round((totalProfit / totalAmount) * 100) : 0;
+
+  const totalJobs = (data.consignments || []).length;
+  const completedJobs = (data.consignments || []).filter(c => c.status === "Completed" || c.status === "Closed").length;
+  const completionRate = totalJobs > 0 ? Math.round((completedJobs / totalJobs) * 100) : 0;
+  const radius = 32;
+  const circ = 2 * Math.PI * radius;
+  const strokeDashoffset = circ - (circ * completionRate) / 100;
 
   const hsRanked = (data.headSurveyors || []).map((hs) => ({ hs, t: hsTotals(data, hs.id) })).sort((a, b) => b.t.totalAmount - a.t.totalAmount);
+
+  const firstName = ctx.user?.name ? ctx.user.name.split(" ")[0] : "Surveyor";
 
   return (
     <>
       <TopBar title={t.appTitle} ctx={ctx} right={
         <button onClick={() => setModal("newConsignment")} style={{ ...iconBtnStyle, color: C.ink }}><Plus size={24} /></button>
       } />
-      <div style={{ padding: 16 }}>
-        {/* Today's Quick Bar */}
-        <div style={{ fontSize: 12, color: C.inkSoft, marginBottom: 10, fontWeight: 700, letterSpacing: 0.4 }}>
-          TODAY · {fmtDate(today)}
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 18 }}>
-          <StatBox label="New Today" value={todaysConsignments.length} icon={FileText} C={C} />
-          <StatBox label="Visits Today" value={todaysVisits.length} icon={Calendar} C={C} />
-          <StatBox label="Received Today" value={inr(todaysIncome)} icon={IndianRupee} color={C.green} C={C} />
-          <StatBox label="Active Jobs" value={activeCount} icon={Clock} color={C.ochre} C={C} />
+      <div style={{ padding: "18px 18px 24px" }}>
+        {/* User Greeting Bar (Inspired by Screen 2) */}
+        <div style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: C.ink, letterSpacing: -0.4 }}>
+            Good day, {firstName} 👋
+          </div>
+          <div style={{ fontSize: 13, color: C.inkSoft, marginTop: 2 }}>
+            Here's what's happening with operations today.
+          </div>
         </div>
 
-        {/* Overall Financial Summary */}
-        <div style={{ fontSize: 12, color: C.inkSoft, marginBottom: 10, fontWeight: 700, letterSpacing: 0.4 }}>
-          {t.financialOverview}
+        {/* Operations Progress Card (Screen 2 'Daily Progress' Style) */}
+        <div style={{
+          background: C.card,
+          border: `1px solid ${C.line}`,
+          borderRadius: 22,
+          padding: "20px 18px 18px",
+          boxShadow: C.cardShadow,
+          marginBottom: 20,
+        }}>
+          {/* Progress Ring & Subtitle */}
+          <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 18 }}>
+            <div style={{ position: "relative", width: 76, height: 76, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <svg width="76" height="76" viewBox="0 0 76 76" style={{ transform: "rotate(-90deg)" }}>
+                <defs>
+                  <linearGradient id="opProgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#6366F1" />
+                    <stop offset="100%" stopColor="#4F46E5" />
+                  </linearGradient>
+                </defs>
+                <circle cx="38" cy="38" r={radius} fill="none" stroke={C.isDark ? "#283548" : "#EEF2FF"} strokeWidth="6.5" />
+                <circle
+                  cx="38" cy="38" r={radius} fill="none" stroke="url(#opProgGrad)" strokeWidth="6.5"
+                  strokeDasharray={circ} strokeDashoffset={strokeDashoffset} strokeLinecap="round"
+                  style={{ transition: "stroke-dashoffset 0.6s ease" }}
+                />
+              </svg>
+              <div style={{ position: "absolute", fontSize: 16, fontWeight: 800, color: C.ink, letterSpacing: -0.5 }}>
+                {completionRate}%
+              </div>
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 15.5, fontWeight: 800, color: C.ink }}>
+                Operations Progress
+              </div>
+              <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2, fontWeight: 500 }}>
+                {completedJobs} of {totalJobs} jobs completed
+              </div>
+              <div style={{ fontSize: 12, color: C.primary, marginTop: 4, fontWeight: 600 }}>
+                {activeCount > 0 ? "Keep going! Field work active." : (totalJobs > 0 ? "All jobs up to date!" : "Tap + New Job to get started")}
+              </div>
+            </div>
+          </div>
+
+          {/* 4 Mini Stat Boxes in 2x2 Grid (Pastel Square Containers) */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {/* 1. Total Jobs */}
+            <div style={{
+              background: C.paper, borderRadius: 14, padding: "11px 12px",
+              border: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10, background: "#EFF6FF", color: "#3B82F6",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              }}>
+                <FileText size={18} strokeWidth={2.2} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>{totalJobs}</div>
+                <div style={{ fontSize: 11, color: C.inkSoft, fontWeight: 500 }}>Total Jobs</div>
+              </div>
+            </div>
+
+            {/* 2. Active Jobs */}
+            <div style={{
+              background: C.paper, borderRadius: 14, padding: "11px 12px",
+              border: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10, background: "#EEF2FF", color: "#6366F1",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              }}>
+                <Clock size={18} strokeWidth={2.2} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>{activeCount}</div>
+                <div style={{ fontSize: 11, color: C.inkSoft, fontWeight: 500 }}>Active Jobs</div>
+              </div>
+            </div>
+
+            {/* 3. Completed Jobs */}
+            <div style={{
+              background: C.paper, borderRadius: 14, padding: "11px 12px",
+              border: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10, background: "#ECFDF5", color: "#10B981",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              }}>
+                <Check size={18} strokeWidth={2.4} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>{completedJobs}</div>
+                <div style={{ fontSize: 11, color: C.inkSoft, fontWeight: 500 }}>Completed</div>
+              </div>
+            </div>
+
+            {/* 4. Pending Collections */}
+            <div style={{
+              background: C.paper, borderRadius: 14, padding: "11px 12px",
+              border: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10, background: "#FFFBEB", color: "#D97706",
+                display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              }}>
+                <IndianRupee size={17} strokeWidth={2.4} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 800, color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {inr(pendingCollection)}
+                </div>
+                <div style={{ fontSize: 11, color: C.inkSoft, fontWeight: 500 }}>Pending Fee</div>
+              </div>
+            </div>
+          </div>
         </div>
-        <Card C={C} style={{ marginBottom: 18 }}>
-          <Row label={t.totalRevenue} value={inr(totalAmount)} C={C} />
-          <Row label="Received from Clients" value={inr(received)} valueColor={C.green} C={C} />
-          <Row label={t.pendingReceivable} value={inr(pendingCollection)} valueColor={pendingCollection > 0 ? C.red : C.green} bold C={C} />
-          <div style={{ height: 1, background: C.line, margin: "8px 0" }} />
-          <Row label={t.surveyorExpenses} value={inr(surveyorExpense)} C={C} />
-          <Row label="Paid to Surveyors" value={inr(surveyorPaid)} C={C} />
-          <Row label="Pending to Surveyors" value={inr(Math.max(0, surveyorExpense - surveyorPaid))} valueColor={C.red} C={C} />
-          <div style={{ height: 1, background: C.line, margin: "8px 0" }} />
-          <Row label={t.netProfit} value={inr(totalProfit)} valueColor={totalProfit >= 0 ? C.green : C.red} bold C={C} />
-        </Card>
+
+        {/* Today's Activity Bar */}
+        <div style={{ fontSize: 12, color: C.inkSoft, marginBottom: 10, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase" }}>
+          TODAY · {fmtDate(today)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
+          <StatBox label="New Today" value={todaysConsignments.length} icon={FileText} color={C.primary} C={C} />
+          <StatBox label="Visits Today" value={todaysVisits.length} icon={Calendar} color={C.purple} C={C} />
+          <StatBox label="Received Today" value={inr(todaysIncome)} icon={IndianRupee} color={C.green} C={C} />
+          <StatBox label="Active In Field" value={activeCount} icon={Clock} color={C.ochre} C={C} />
+        </div>
+
+        {/* Overall Financial Summary (PayFlow-Inspired Design) */}
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <div style={{ fontSize: 12, color: C.inkSoft, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase" }}>
+              {t.financialOverview}
+            </div>
+            <span style={{
+              fontSize: 11, fontWeight: 700,
+              color: C.primary, background: C.isDark ? "rgba(99, 102, 241, 0.15)" : "#EEF2FF",
+              padding: "3px 9px", borderRadius: 9999
+            }}>
+              Real-time
+            </span>
+          </div>
+
+          {/* Top 3 Summary Cards (PayFlow style: Income / Expense / Net) */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+            gap: 10,
+            marginBottom: 12,
+          }}>
+            {/* 1. Total Revenue */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 18,
+              padding: "15px 14px",
+              boxShadow: C.cardShadow,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: C.inkSoft }}>{t.totalRevenue}</span>
+                <div style={{
+                  width: 28, height: 28, borderRadius: 9,
+                  background: C.isDark ? "rgba(99, 102, 241, 0.15)" : "#EEF2FF",
+                  color: C.primary, display: "flex", alignItems: "center", justifyContent: "center"
+                }}>
+                  <IndianRupee size={15} strokeWidth={2.4} />
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: C.ink, letterSpacing: -0.4 }}>
+                  {inr(totalAmount)}
+                </div>
+                <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 4, display: "flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ color: C.green, fontWeight: 700 }}>↑ {inr(received)}</span>
+                  <span>cleared</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Surveyor Payouts */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 18,
+              padding: "15px 14px",
+              boxShadow: C.cardShadow,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: C.inkSoft }}>{t.surveyorExpenses}</span>
+                <div style={{
+                  width: 28, height: 28, borderRadius: 9,
+                  background: C.isDark ? "rgba(139, 92, 246, 0.15)" : "#F5F3FF",
+                  color: C.purple, display: "flex", alignItems: "center", justifyContent: "center"
+                }}>
+                  <Users size={15} strokeWidth={2.2} />
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: C.ink, letterSpacing: -0.4 }}>
+                  {inr(surveyorExpense)}
+                </div>
+                <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 4, display: "flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ color: C.purple, fontWeight: 700 }}>● {inr(surveyorPaid)}</span>
+                  <span>paid out</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Net Profit */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 18,
+              padding: "15px 14px",
+              boxShadow: C.cardShadow,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: C.inkSoft }}>{t.netProfit}</span>
+                <div style={{
+                  width: 28, height: 28, borderRadius: 9,
+                  background: totalProfit >= 0
+                    ? (C.isDark ? "rgba(16, 185, 129, 0.15)" : "#ECFDF5")
+                    : (C.isDark ? "rgba(239, 68, 68, 0.15)" : "#FEF2F2"),
+                  color: totalProfit >= 0 ? C.green : C.red,
+                  display: "flex", alignItems: "center", justifyContent: "center"
+                }}>
+                  {totalProfit >= 0 ? <TrendingUp size={15} strokeWidth={2.4} /> : <TrendingDown size={15} strokeWidth={2.4} />}
+                </div>
+              </div>
+              <div>
+                <div style={{
+                  fontSize: 18,
+                  fontWeight: 800,
+                  color: totalProfit >= 0 ? C.green : C.red,
+                  letterSpacing: -0.4
+                }}>
+                  {inr(totalProfit)}
+                </div>
+                <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 4, display: "flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ color: totalProfit >= 0 ? C.green : C.red, fontWeight: 700 }}>
+                    {profitMarginPct}% margin
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Cash Flow Progress & Settlement (PayFlow 'Earnings / Daily Limit' visual breakdown) */}
+          <div style={{
+            background: C.card,
+            border: `1px solid ${C.line}`,
+            borderRadius: 20,
+            padding: "16px 18px",
+            boxShadow: C.cardShadow,
+            marginBottom: 12,
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 13.5, fontWeight: 800, color: C.ink }}>Cash Flow & Settlement Flow</div>
+                <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 1 }}>Realization vs field liability</div>
+              </div>
+              <div style={{
+                fontSize: 11, fontWeight: 700,
+                color: C.inkSoft, background: C.paperDim,
+                padding: "4px 8px", borderRadius: 8
+              }}>
+                Overview
+              </div>
+            </div>
+
+            {/* 1. Client Collection Progress */}
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6 }}>
+                <span style={{ fontWeight: 700, color: C.ink }}>Client Collections</span>
+                <span style={{ fontSize: 12, color: C.inkSoft }}>
+                  <b style={{ color: C.green }}>{inr(received)}</b> of {inr(totalAmount)} ({collectionRate}%)
+                </span>
+              </div>
+              <div style={{
+                height: 8, width: "100%", background: C.paperDim,
+                borderRadius: 9999, overflow: "hidden", display: "flex"
+              }}>
+                <div style={{
+                  width: `${collectionRate}%`,
+                  background: "linear-gradient(90deg, #10B981 0%, #059669 100%)",
+                  borderRadius: 9999,
+                  transition: "width 0.5s ease"
+                }} />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 5 }}>
+                <span style={{ color: C.green, fontWeight: 600 }}>● Received: {inr(received)}</span>
+                <span style={{ color: pendingCollection > 0 ? C.red : C.inkSoft, fontWeight: 600 }}>
+                  ● Pending: {inr(pendingCollection)}
+                </span>
+              </div>
+            </div>
+
+            <div style={{ height: 1, background: C.line, margin: "12px 0" }} />
+
+            {/* 2. Surveyor Settlement Progress */}
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6 }}>
+                <span style={{ fontWeight: 700, color: C.ink }}>Surveyor Payouts</span>
+                <span style={{ fontSize: 12, color: C.inkSoft }}>
+                  <b style={{ color: C.primary }}>{inr(surveyorPaid)}</b> of {inr(surveyorExpense)} ({settlementRate}%)
+                </span>
+              </div>
+              <div style={{
+                height: 8, width: "100%", background: C.paperDim,
+                borderRadius: 9999, overflow: "hidden", display: "flex"
+              }}>
+                <div style={{
+                  width: `${settlementRate}%`,
+                  background: "linear-gradient(90deg, #6366F1 0%, #4F46E5 100%)",
+                  borderRadius: 9999,
+                  transition: "width 0.5s ease"
+                }} />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 5 }}>
+                <span style={{ color: C.primary, fontWeight: 600 }}>● Paid: {inr(surveyorPaid)}</span>
+                <span style={{ color: pendingSurveyor > 0 ? C.red : C.inkSoft, fontWeight: 600 }}>
+                  ● Due: {inr(pendingSurveyor)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 4 Detailed Breakdown Cards (Responsive 2-column mobile grid) */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 10,
+          }}>
+            {/* Card 1: Received from Clients */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 16,
+              padding: "13px 14px",
+              boxShadow: C.cardShadow,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: C.inkSoft }}>Received from Clients</span>
+                <span style={{
+                  fontSize: 10, fontWeight: 700, color: "#10B981",
+                  background: C.isDark ? "rgba(16, 185, 129, 0.15)" : "#ECFDF5",
+                  padding: "2px 6px", borderRadius: 9999
+                }}>
+                  Received
+                </span>
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: C.green }}>
+                {inr(received)}
+              </div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 2 }}>
+                Client collections
+              </div>
+            </div>
+
+            {/* Card 2: Pending Collection */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 16,
+              padding: "13px 14px",
+              boxShadow: C.cardShadow,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: C.inkSoft }}>Pending Collection</span>
+                <span style={{
+                  fontSize: 10, fontWeight: 700,
+                  color: pendingCollection > 0 ? "#EF4444" : "#10B981",
+                  background: pendingCollection > 0
+                    ? (C.isDark ? "rgba(239, 68, 68, 0.15)" : "#FEF2F2")
+                    : (C.isDark ? "rgba(16, 185, 129, 0.15)" : "#ECFDF5"),
+                  padding: "2px 6px", borderRadius: 9999
+                }}>
+                  {pendingCollection > 0 ? "Pending" : "Cleared"}
+                </span>
+              </div>
+              <div style={{
+                fontSize: 16, fontWeight: 800,
+                color: pendingCollection > 0 ? C.red : C.green
+              }}>
+                {inr(pendingCollection)}
+              </div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 2 }}>
+                Awaiting client payment
+              </div>
+            </div>
+
+            {/* Card 3: Paid to Surveyors */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 16,
+              padding: "13px 14px",
+              boxShadow: C.cardShadow,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: C.inkSoft }}>Paid to Surveyors</span>
+                <span style={{
+                  fontSize: 10, fontWeight: 700, color: C.primary,
+                  background: C.primarySoft, padding: "2px 6px", borderRadius: 9999
+                }}>
+                  Disbursed
+                </span>
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: C.ink }}>
+                {inr(surveyorPaid)}
+              </div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 2 }}>
+                Advances & settlements
+              </div>
+            </div>
+
+            {/* Card 4: Pending to Surveyors */}
+            <div style={{
+              background: C.card,
+              border: `1px solid ${C.line}`,
+              borderRadius: 16,
+              padding: "13px 14px",
+              boxShadow: C.cardShadow,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: C.inkSoft }}>Pending to Surveyors</span>
+                <span style={{
+                  fontSize: 10, fontWeight: 700,
+                  color: pendingSurveyor > 0 ? "#EF4444" : "#10B981",
+                  background: pendingSurveyor > 0
+                    ? (C.isDark ? "rgba(239, 68, 68, 0.15)" : "#FEF2F2")
+                    : (C.isDark ? "rgba(16, 185, 129, 0.15)" : "#ECFDF5"),
+                  padding: "2px 6px", borderRadius: 9999
+                }}>
+                  {pendingSurveyor > 0 ? "Due" : "Cleared"}
+                </span>
+              </div>
+              <div style={{
+                fontSize: 16, fontWeight: 800,
+                color: pendingSurveyor > 0 ? C.red : C.green
+              }}>
+                {inr(pendingSurveyor)}
+              </div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 2 }}>
+                Outstanding dues
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Company-Wise Summary */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-          <div style={{ fontSize: 12, color: C.inkSoft, fontWeight: 700, letterSpacing: 0.4 }}>
+          <div style={{ fontSize: 12, color: C.inkSoft, fontWeight: 800, letterSpacing: 0.5, textTransform: "uppercase" }}>
             CLIENT COMPANIES
           </div>
         </div>
@@ -608,20 +1194,46 @@ function Dashboard({ ctx }) {
 
 function StatBox({ label, value, icon, color, C }) {
   const Icon = icon;
+  const accentColor = color || C.primary;
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 12 }}>
-      <Icon size={16} color={color || C.navy} />
-      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 6, fontFamily: "'Roboto Slab', serif", color: C.ink }}>{value}</div>
-      <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 1 }}>{label}</div>
+    <div style={{
+      background: C.card,
+      border: `1px solid ${C.line}`,
+      borderRadius: 18,
+      padding: "14px 14px",
+      boxShadow: C.cardShadow,
+      display: "flex",
+      alignItems: "center",
+      gap: 12,
+    }}>
+      <div style={{
+        width: 40,
+        height: 40,
+        borderRadius: 12,
+        background: C.isDark ? "rgba(255, 255, 255, 0.06)" : (color ? `${color}14` : C.primarySoft),
+        color: accentColor,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}>
+        <Icon size={20} color={accentColor} strokeWidth={2.2} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 16.5, fontWeight: 800, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {value}
+        </div>
+        <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 1, fontWeight: 500 }}>{label}</div>
+      </div>
     </div>
   );
 }
 
 function Row({ label, value, valueColor, bold, C }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", fontSize: 13.5 }}>
-      <span style={{ color: C?.inkSoft || "#5B5A4E" }}>{label}</span>
-      <span style={{ fontWeight: bold ? 700 : 600, color: valueColor || (C?.ink || "#20283B") }}>{value}</span>
+    <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13.5 }}>
+      <span style={{ color: C?.inkSoft || "#64748B" }}>{label}</span>
+      <span style={{ fontWeight: bold ? 700 : 600, color: valueColor || (C?.ink || "#0F172A") }}>{value}</span>
     </div>
   );
 }
@@ -671,9 +1283,13 @@ function ConsignmentsList({ ctx }) {
 function FilterChip({ active, onClick, children, C }) {
   return (
     <button onClick={onClick} style={{
-      whiteSpace: "nowrap", padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 600,
-      border: `1px solid ${active ? C.navy : C.line}`, background: active ? C.navy : "transparent",
-      color: active ? "#fff" : C.inkSoft, cursor: "pointer",
+      whiteSpace: "nowrap", padding: "7px 16px", borderRadius: 9999, fontSize: 12, fontWeight: 700,
+      border: `1.5px solid ${active ? "transparent" : C.line}`,
+      background: active ? (C.primaryGradient || "linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)") : C.card,
+      color: active ? "#ffffff" : C.inkSoft,
+      boxShadow: active ? "0 4px 12px rgba(79, 70, 229, 0.25)" : "none",
+      cursor: "pointer",
+      transition: "all 0.15s ease",
     }}>{children}</button>
   );
 }
@@ -682,6 +1298,18 @@ function ConsignmentCard({ c, ctx }) {
   const { data, reloadData, setDetail, C } = ctx;
   const hs = (data.headSurveyors || []).find((h) => h.id === c.headSurveyorId);
   const totals = consignmentTotals(data, c);
+
+  const isCompleted = c.status === "Completed";
+
+  const handleQuickComplete = async (e) => {
+    e.stopPropagation();
+    if (isCompleted) return;
+    const jobTitle = c.refId ? `"${c.refId}"` : "this job";
+    if (window.confirm(`Mark ${jobTitle} as Completed?`)) {
+      await saveConsignment({ ...c, status: "Completed" });
+      await reloadData();
+    }
+  };
 
   const handleStatusChange = async (e) => {
     e.stopPropagation();
@@ -704,26 +1332,58 @@ function ConsignmentCard({ c, ctx }) {
     <Card C={C} onClick={() => ctx.setDetail({ type: "consignment", id: c.id })}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 15, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {c.refId || "No ref no."}
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{
+              width: 8, height: 8, borderRadius: 4,
+              background: STATUS_COLOR[c.status] || C.accent,
+            }} />
+            <div style={{ fontWeight: 800, fontSize: 15, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {c.refId || "No ref no."}
+            </div>
           </div>
-          <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {hs?.name || "No client company"}
           </div>
         </div>
 
         {/* Quick Progress / Status changer directly on card + Delete button */}
         <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {/* Quick-Complete Check-Circle Button */}
+          <button
+            onClick={handleQuickComplete}
+            disabled={isCompleted}
+            title={isCompleted ? "Job already completed" : "Mark job as completed"}
+            aria-label={isCompleted ? "Job already completed" : "Mark job as completed"}
+            data-testid={`quick-complete-${c.id}`}
+            style={{
+              background: isCompleted
+                ? (C.isDark ? "rgba(16, 185, 129, 0.08)" : "#ECFDF5")
+                : (C.isDark ? "rgba(16, 185, 129, 0.16)" : "#ECFDF5"),
+              border: `1.5px solid ${isCompleted ? (C.isDark ? "rgba(16, 185, 129, 0.2)" : "#D1FAE5") : "#10B981"}`,
+              color: "#10B981",
+              padding: "4px 6px",
+              cursor: isCompleted ? "default" : "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 9999,
+              opacity: isCompleted ? 0.45 : 1,
+              transition: "all 0.15s ease",
+            }}
+          >
+            <CheckCircle2 size={15} strokeWidth={isCompleted ? 2 : 2.4} />
+          </button>
+
           <select
             value={c.status || "New"}
             onChange={handleStatusChange}
             style={{
-              padding: "4px 8px",
-              borderRadius: 16,
+              padding: "4px 10px",
+              borderRadius: 9999,
               fontSize: 11.5,
               fontWeight: 700,
               border: `1.5px solid ${STATUS_COLOR[c.status] || C.line}`,
-              background: C.paperDim,
+              background: C.isDark ? "rgba(255, 255, 255, 0.05)" : "#F1F5F9",
               color: STATUS_COLOR[c.status] || C.ink,
               cursor: "pointer",
               outline: "none",
@@ -741,11 +1401,12 @@ function ConsignmentCard({ c, ctx }) {
               background: "none",
               border: "none",
               color: C.inkSoft,
-              padding: 4,
+              padding: 5,
               cursor: "pointer",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
+              borderRadius: 8,
             }}
           >
             <Trash2 size={15} color={C.red} />
@@ -753,20 +1414,21 @@ function ConsignmentCard({ c, ctx }) {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 8, fontSize: 12.5, color: C.inkSoft }}>
-        <MapPin size={12} /> {c.location || "—"}{c.state ? `, ${c.state}` : ""}
+      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 10, fontSize: 12.5, color: C.inkSoft }}>
+        <MapPin size={13} color={C.accent} />
+        <span>{c.location || "—"}{c.state ? `, ${c.state}` : ""}</span>
       </div>
 
       <div style={{
         display: "flex",
         justifyContent: "space-between",
         alignItems: "center",
-        marginTop: 10,
-        paddingTop: 8,
-        borderTop: `1px dashed ${C.line}`,
+        marginTop: 12,
+        paddingTop: 10,
+        borderTop: `1px solid ${C.line}`,
         fontSize: 13,
       }}>
-        <span>Charge: <b>{inr(totals.totalCharge)}</b></span>
+        <span>Fee: <b>{inr(totals.totalCharge)}</b></span>
         <span style={{ color: totals.profit >= 0 ? C.green : C.red, fontWeight: 700 }}>
           Profit: <b>{inr(totals.profit)}</b>
         </span>
@@ -884,7 +1546,7 @@ function ConsignmentForm({ ctx, editId, onClose }) {
         }
       >
         <select style={inputStyle(C)} value={f.headSurveyorId} onChange={set("headSurveyorId")}>
-          <option value="">Select client company (optional)</option>
+          <option value="">Select client company</option>
           {(data.headSurveyors || []).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
         </select>
       </Field>
@@ -907,6 +1569,16 @@ function ConsignmentForm({ ctx, editId, onClose }) {
             onChange={(e) => setNewCompName(e.target.value)}
             placeholder="Company Name *"
           />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
+            <ContactPickerBtn
+              onContactSelected={({ name, phoneNumber }) => {
+                if (name) setNewCompContact(name);
+                if (phoneNumber) setNewCompMobile(phoneNumber);
+              }}
+              C={C}
+              label="Choose from Contacts"
+            />
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
             <input
               style={inputStyle(C)}
@@ -951,20 +1623,20 @@ function ConsignmentForm({ ctx, editId, onClose }) {
         </div>
 
         {/* Consignment Rate from Company */}
-        <Field label="Consignment Rate (Fee Received from Company, ₹) *" required C={C}>
+        <Field label="Consignment Rate (₹)" required C={C}>
           <input
             type="number"
             style={inputStyle(C)}
             value={f.agreedCharge}
             onChange={set("agreedCharge")}
-            placeholder="Amount company will pay"
+            placeholder="0"
           />
         </Field>
 
         {/* Surveyor Assignment */}
-        <Field label="Assigned Surveyor (Optional)" C={C}>
+        <Field label="Assigned Surveyor" C={C}>
           <select style={inputStyle(C)} value={f.surveyorId} onChange={set("surveyorId")}>
-            <option value="">Select surveyor (optional)</option>
+            <option value="">Select surveyor</option>
             {(data.surveyors || []).map((s) => (
               <option key={s.id} value={s.id}>{s.name} ({s.city || 'Surveyor'})</option>
             ))}
@@ -972,13 +1644,13 @@ function ConsignmentForm({ ctx, editId, onClose }) {
         </Field>
 
         {/* Surveyor Charge / Payout */}
-        <Field label="Surveyor Payout / Charge (₹)" C={C}>
+        <Field label="Surveyor Payout (₹)" C={C}>
           <input
             type="number"
             style={inputStyle(C)}
             value={f.surveyorPayable}
             onChange={set("surveyorPayable")}
-            placeholder="Amount to pay to surveyor"
+            placeholder="0"
           />
         </Field>
 
@@ -1123,13 +1795,26 @@ function SurveyorCard({ s, ctx }) {
     }
   };
 
+  const initials = (s.name || "S").split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase();
+
   return (
     <Card C={C} onClick={() => ctx.setDetail({ type: "surveyor", id: s.id })}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
-        <div>
-          <div style={{ fontWeight: 700, fontSize: 14.5, color: C.ink }}>{s.name}</div>
-          <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2 }}>
-            {s.city}{s.state ? `, ${s.state}` : ""} {s.mobile ? `· ${s.mobile}` : ""}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{
+            width: 44, height: 44, borderRadius: 22,
+            background: C.isDark ? "rgba(99, 102, 241, 0.16)" : "#EEF2FF",
+            color: C.primary, fontWeight: 800, fontSize: 15,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            flexShrink: 0,
+          }}>
+            {initials}
+          </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15, color: C.ink }}>{s.name}</div>
+            <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2 }}>
+              {s.city}{s.state ? `, ${s.state}` : ""} {s.mobile ? `· ${s.mobile}` : ""}
+            </div>
           </div>
         </div>
         <button
@@ -1140,19 +1825,23 @@ function SurveyorCard({ s, ctx }) {
             background: "none",
             border: "none",
             color: C.inkSoft,
-            padding: 4,
+            padding: 5,
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
+            borderRadius: 8,
           }}
         >
           <Trash2 size={16} color={C.red} />
         </button>
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 12.5 }}>
-        <span>{totals.assignments} assignments</span>
-        <span style={{ color: totals.pending > 0 ? C.red : C.green }}>
+      <div style={{
+        display: "flex", justifyContent: "space-between", marginTop: 12, paddingTop: 10,
+        borderTop: `1px solid ${C.line}`, fontSize: 12.5
+      }}>
+        <span style={{ color: C.inkSoft }}>{totals.assignments} assignments</span>
+        <span style={{ color: totals.pending > 0 ? C.red : C.green, fontWeight: 700 }}>
           Pending: <b>{inr(totals.pending)}</b>
         </span>
       </div>
@@ -1170,6 +1859,15 @@ function SurveyorForm({ ctx, editId, onClose }) {
   });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
+  const handleContactSelected = ({ name, phoneNumber }) => {
+    setF((prev) => ({
+      ...prev,
+      name: name || prev.name,
+      mobile: phoneNumber || prev.mobile,
+      whatsapp: prev.whatsapp ? prev.whatsapp : phoneNumber,
+    }));
+  };
+
   const save = async () => {
     if (!f.name.trim()) return;
     await saveSurveyor({ ...f, id: editId });
@@ -1179,7 +1877,14 @@ function SurveyorForm({ ctx, editId, onClose }) {
 
   return (
     <Sheet title={existing ? "Edit Surveyor" : "New Surveyor"} onClose={onClose} C={C}>
-      <Field label={t.surveyorName} required C={C}><input style={inputStyle(C)} value={f.name} onChange={set("name")} placeholder="Full Name" /></Field>
+      <Field
+        label={t.surveyorName}
+        required
+        C={C}
+        rightAction={<ContactPickerBtn onContactSelected={handleContactSelected} C={C} label="Choose from Contacts" />}
+      >
+        <input style={inputStyle(C)} value={f.name} onChange={set("name")} placeholder="Full Name" />
+      </Field>
       <Field label={t.mobileNumber} C={C}><input style={inputStyle(C)} value={f.mobile} onChange={set("mobile")} placeholder="Mobile Number" /></Field>
       <Field label={t.whatsappNumber} C={C}><input style={inputStyle(C)} value={f.whatsapp} onChange={set("whatsapp")} placeholder="WhatsApp Number" /></Field>
       <Field label={t.city} C={C}><input style={inputStyle(C)} value={f.city} onChange={set("city")} placeholder="City" /></Field>
@@ -1236,12 +1941,24 @@ function HeadSurveyorsList({ ctx }) {
           <EmptyState icon={Building2} text="No client companies added yet" sub="Tap + to add a head surveyor company" C={C} />
         ) : filtered.map((h) => {
           const totals = hsTotals(data, h.id);
+          const initials = (h.name || "C").split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase();
           return (
             <Card key={h.id} C={C} onClick={() => ctx.setDetail({ type: "headSurveyor", id: h.id })}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 14.5, color: C.ink }}>{h.name}</div>
-                  <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 3 }}>{h.officeLocation || "—"}</div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius: 22,
+                    background: C.isDark ? "rgba(245, 158, 11, 0.15)" : "#FFFBEB",
+                    color: C.ochre, fontWeight: 800, fontSize: 15,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    flexShrink: 0,
+                  }}>
+                    {initials}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 15, color: C.ink }}>{h.name}</div>
+                    <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2 }}>{h.officeLocation || "Head Office"}</div>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1251,19 +1968,23 @@ function HeadSurveyorsList({ ctx }) {
                     background: "none",
                     border: "none",
                     color: C.inkSoft,
-                    padding: 4,
+                    padding: 5,
                     cursor: "pointer",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
+                    borderRadius: 8,
                   }}
                 >
                   <Trash2 size={16} color={C.red} />
                 </button>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 12.5 }}>
-                <span>{totals.count} jobs</span>
-                <span style={{ color: C.green }}>Profit: <b>{inr(totals.profit)}</b></span>
+              <div style={{
+                display: "flex", justifyContent: "space-between", marginTop: 12, paddingTop: 10,
+                borderTop: `1px solid ${C.line}`, fontSize: 12.5
+              }}>
+                <span style={{ color: C.inkSoft }}>{totals.count} jobs recorded</span>
+                <span style={{ color: C.green, fontWeight: 700 }}>Profit: <b>{inr(totals.profit)}</b></span>
               </div>
             </Card>
           );
@@ -1282,6 +2003,15 @@ function HeadSurveyorForm({ ctx, editId, onClose }) {
   });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
+  const handleContactSelected = ({ name, phoneNumber }) => {
+    setF((prev) => ({
+      ...prev,
+      contactPerson: name || prev.contactPerson,
+      mobile: phoneNumber || prev.mobile,
+      whatsapp: prev.whatsapp ? prev.whatsapp : phoneNumber,
+    }));
+  };
+
   const save = async () => {
     if (!f.name.trim()) return;
     await saveCompany({ ...f, id: editId });
@@ -1294,7 +2024,11 @@ function HeadSurveyorForm({ ctx, editId, onClose }) {
       <Field label="Company / Head Surveyor Name" required C={C}>
         <input style={inputStyle(C)} value={f.name} onChange={set("name")} placeholder="Company Name" />
       </Field>
-      <Field label={t.contactPerson} C={C}>
+      <Field
+        label={t.contactPerson}
+        C={C}
+        rightAction={<ContactPickerBtn onContactSelected={handleContactSelected} C={C} label="Choose from Contacts" />}
+      >
         <input style={inputStyle(C)} value={f.contactPerson} onChange={set("contactPerson")} placeholder="Contact Person" />
       </Field>
       <Field label={t.mobileNumber} C={C}>
@@ -1323,9 +2057,11 @@ function HeadSurveyorForm({ ctx, editId, onClose }) {
 /* ================= SETTINGS & MORE SCREEN (BACKUP & STORAGE) ================= */
 function MoreScreen({ ctx }) {
   const { data, setModal, setDetail, settings, reloadData, user, C, t } = ctx;
+  const { logout, lockApp } = useLocalAuth();
   const [q, setQ] = useState("");
   const [stats, setStats] = useState(null);
   const [backupMsg, setBackupMsg] = useState("");
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -1463,7 +2199,38 @@ function MoreScreen({ ctx }) {
 
         {!results && (
           <>
-            {/* Language Selection Card (Moved from TopBar) */}
+            {/* User Profile Card */}
+            <Card C={C} style={{ marginBottom: 16, background: C.cardSoft }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div style={{
+                  width: 48, height: 48, borderRadius: 24,
+                  background: C.primaryGradient, color: '#ffffff',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 800, fontSize: 17,
+                  boxShadow: '0 4px 12px rgba(79, 70, 229, 0.25)',
+                  flexShrink: 0,
+                }}>
+                  {user?.name ? user.name.slice(0, 2).toUpperCase() : <UserIcon size={22} />}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: 15.5, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {user?.name || 'Surveyor Profile'}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: C.inkSoft, marginTop: 2 }}>
+                    {user?.mobile ? `+91 ${user.mobile}` : 'Offline Security Enrolled'}
+                  </div>
+                </div>
+                <span style={{
+                  padding: '4px 10px', borderRadius: 9999, fontSize: 11, fontWeight: 700,
+                  background: C.isDark ? 'rgba(99, 102, 241, 0.16)' : '#EEF2FF',
+                  color: C.primary,
+                }}>
+                  ENROLLED
+                </span>
+              </div>
+            </Card>
+
+            {/* Language Selection Card */}
             <SectionLabel C={C}>{ctx.lang === 'hi' ? 'भाषा (LANGUAGE)' : 'LANGUAGE / भाषा'}</SectionLabel>
             <Card C={C}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -1474,14 +2241,16 @@ function MoreScreen({ ctx }) {
                     await saveSettings({ ...settings, language: 'en' });
                   }}
                   style={{
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: `1.5px solid ${ctx.lang === 'en' ? C.navy : C.line}`,
-                    background: ctx.lang === 'en' ? C.paperDim : 'transparent',
-                    color: ctx.lang === 'en' ? C.navy : C.inkSoft,
-                    fontWeight: ctx.lang === 'en' ? 700 : 500,
+                    padding: '11px 14px',
+                    borderRadius: 9999,
+                    border: `1.5px solid ${ctx.lang === 'en' ? 'transparent' : C.line}`,
+                    background: ctx.lang === 'en' ? (C.primaryGradient || '#4F46E5') : 'transparent',
+                    color: ctx.lang === 'en' ? '#ffffff' : C.inkSoft,
+                    fontWeight: ctx.lang === 'en' ? 700 : 600,
                     cursor: 'pointer',
                     fontSize: 13.5,
+                    boxShadow: ctx.lang === 'en' ? '0 4px 12px rgba(79, 70, 229, 0.25)' : 'none',
+                    transition: 'all 0.15s ease',
                   }}
                 >
                   English
@@ -1493,14 +2262,16 @@ function MoreScreen({ ctx }) {
                     await saveSettings({ ...settings, language: 'hi' });
                   }}
                   style={{
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: `1.5px solid ${ctx.lang === 'hi' ? C.navy : C.line}`,
-                    background: ctx.lang === 'hi' ? C.paperDim : 'transparent',
-                    color: ctx.lang === 'hi' ? C.navy : C.inkSoft,
-                    fontWeight: ctx.lang === 'hi' ? 700 : 500,
+                    padding: '11px 14px',
+                    borderRadius: 9999,
+                    border: `1.5px solid ${ctx.lang === 'hi' ? 'transparent' : C.line}`,
+                    background: ctx.lang === 'hi' ? (C.primaryGradient || '#4F46E5') : 'transparent',
+                    color: ctx.lang === 'hi' ? '#ffffff' : C.inkSoft,
+                    fontWeight: ctx.lang === 'hi' ? 700 : 600,
                     cursor: 'pointer',
                     fontSize: 13.5,
+                    boxShadow: ctx.lang === 'hi' ? '0 4px 12px rgba(79, 70, 229, 0.25)' : 'none',
+                    transition: 'all 0.15s ease',
                   }}
                 >
                   हिन्दी (Hindi)
@@ -1514,10 +2285,10 @@ function MoreScreen({ ctx }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 14, color: C.ink }}>Biometric Unlock (Fingerprint / Face ID)</div>
-                  <div style={{ fontSize: 11.5, color: C.inkSoft }}>Enabled & active for fast access</div>
+                  <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 2 }}>Hardware security for instant access</div>
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 700, color: C.green, background: C.paperDim, padding: '4px 10px', borderRadius: 12 }}>
-                  Active
+                <span style={{ fontSize: 11.5, fontWeight: 700, color: C.green, background: C.isDark ? 'rgba(16, 185, 129, 0.15)' : '#DCFCE7', padding: '4px 10px', borderRadius: 9999 }}>
+                  Ready
                 </span>
               </div>
             </Card>
@@ -1526,18 +2297,24 @@ function MoreScreen({ ctx }) {
             <SectionLabel C={C}>{t.uninstallProtection.toUpperCase()}</SectionLabel>
             <Card C={C} style={{ border: `1.5px solid ${settings.uninstallProtection ? C.green : C.line}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <Shield size={22} color={settings.uninstallProtection ? C.green : C.inkSoft} />
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{
+                    width: 38, height: 38, borderRadius: 19,
+                    background: settings.uninstallProtection ? 'rgba(16, 185, 129, 0.12)' : 'rgba(100, 116, 139, 0.1)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <Shield size={20} color={settings.uninstallProtection ? C.green : C.inkSoft} />
+                  </div>
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 14.5, color: C.ink }}>{t.uninstallProtection}</div>
-                    <div style={{ fontSize: 11.5, color: C.inkSoft }}>{t.uninstallProtectionDesc}</div>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: C.ink }}>{t.uninstallProtection}</div>
+                    <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 1 }}>{t.uninstallProtectionDesc}</div>
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   checked={!!settings.uninstallProtection}
                   onChange={handleToggleUninstallProtection}
-                  style={{ width: 22, height: 22, cursor: "pointer", accentColor: "#243352" }}
+                  style={{ width: 22, height: 22, cursor: "pointer", accentColor: C.primary }}
                 />
               </div>
             </Card>
@@ -1545,87 +2322,73 @@ function MoreScreen({ ctx }) {
             {/* Backup & Recovery Card */}
             <SectionLabel C={C}>{t.backupAndData}</SectionLabel>
             <Card C={C}>
-              <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 12 }}>
+              <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 14 }}>
                 Export your entire database to WhatsApp, Google Drive, or Downloads. Restore anytime if switching phones.
               </div>
 
               {backupMsg && (
-                <div style={{ color: C.green, fontSize: 13, fontWeight: 700, marginBottom: 10 }}>
+                <div style={{ color: C.green, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>
                   ✓ {backupMsg}
                 </div>
               )}
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {/* Google Drive Backup & Restore */}
                 <button
                   type="button"
                   onClick={() => setModal("googleDriveBackup")}
                   style={{
                     display: "flex", alignItems: "center", justifyContent: "space-between",
-                    background: C.isDark ? C.paperDim : "#EFF6FF", color: C.navy, padding: "12px 14px", borderRadius: 10,
-                    border: `1.5px solid ${C.navy}`, fontSize: 13.5, fontWeight: 700, cursor: "pointer",
-                    marginBottom: 4, width: "100%", boxSizing: "border-box"
+                    background: C.isDark ? "rgba(99, 102, 241, 0.08)" : "#EEF2FF", color: C.ink, padding: "13px 16px", borderRadius: 14,
+                    border: `1.5px solid ${C.isDark ? "rgba(99, 102, 241, 0.3)" : "#C7D2FE"}`, fontSize: 13.5, fontWeight: 700, cursor: "pointer",
+                    width: "100%", boxSizing: "border-box"
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Cloud size={20} color={C.navy} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{
+                      width: 36, height: 36, borderRadius: 18,
+                      background: C.isDark ? "rgba(99, 102, 241, 0.2)" : "#E0E7FF", color: C.primary,
+                      display: "flex", alignItems: "center", justifyContent: "center"
+                    }}>
+                      <Cloud size={19} color={C.primary} />
+                    </div>
                     <div style={{ textAlign: "left" }}>
-                      <div style={{ fontWeight: 700, fontSize: 13.5, color: C.ink }}>{t.googleDriveBackup}</div>
-                      <div style={{ fontSize: 11, fontWeight: 500, color: C.inkSoft }}>Google Drive Cloud AppData</div>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>{t.googleDriveBackup}</div>
+                      <div style={{ fontSize: 11.5, fontWeight: 500, color: C.inkSoft }}>Google Drive Cloud AppData</div>
                     </div>
                   </div>
-                  <ChevronRight size={18} color={C.navy} />
+                  <ChevronRight size={18} color={C.primary} />
                 </button>
 
-                <button
-                  onClick={handleExportBackup}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    background: C.navy, color: "#fff", padding: "10px", borderRadius: 8,
-                    border: "none", fontSize: 13.5, fontWeight: 600, cursor: "pointer"
-                  }}
-                >
+                <PrimaryBtn onClick={handleExportBackup} C={C}>
                   <Download size={16} />
                   <span>{t.exportBackup}</span>
-                </button>
+                </PrimaryBtn>
 
                 <input type="file" ref={fileInputRef} accept=".surveybackup,.json" onChange={handleFileChange} style={{ display: "none" }} />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    background: "transparent", color: C.ink, padding: "10px", borderRadius: 8,
-                    border: `1px solid ${C.line}`, fontSize: 13.5, fontWeight: 600, cursor: "pointer"
-                  }}
-                >
+                <GhostBtn onClick={() => fileInputRef.current?.click()} C={C}>
                   <Upload size={16} />
                   <span>{t.restoreBackup}</span>
-                </button>
+                </GhostBtn>
 
-                <button
-                  onClick={handleExportCsv}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    background: "transparent", color: C.inkSoft, padding: "8px", borderRadius: 8,
-                    border: `1px dashed ${C.line}`, fontSize: 12.5, fontWeight: 600, cursor: "pointer"
-                  }}
-                >
-                  <span>{t.exportCsv}</span>
-                </button>
+                <GhostBtn onClick={handleExportCsv} C={C} style={{ borderStyle: "dashed" }}>
+                  <FileText size={15} />
+                  <span>{t.exportCsv} (Excel)</span>
+                </GhostBtn>
               </div>
             </Card>
 
             {/* Storage & Memory Cleaner */}
             <SectionLabel C={C}>{t.storageUsage}</SectionLabel>
             <Card C={C}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: 13 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, fontSize: 13.5 }}>
                 <span style={{ color: C.inkSoft }}>Database Size:</span>
-                <span style={{ fontWeight: 700, color: C.ink }}>{stats ? `${stats.totalKb} KB` : "Calculating…"}</span>
+                <span style={{ fontWeight: 800, color: C.ink }}>{stats ? `${stats.totalKb} KB` : "Calculating…"}</span>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10, fontSize: 12, color: C.inkSoft }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 12, fontSize: 12, color: C.inkSoft }}>
                 <span>Records: {stats?.consignmentsCount || 0} jobs, {stats?.surveyorsCount || 0} surveyors, {stats?.photosCount || 0} photos</span>
               </div>
-              <GhostBtn onClick={handleClearCache} C={C} style={{ width: "100%", padding: "8px" }}>
+              <GhostBtn onClick={handleClearCache} C={C} style={{ width: "100%", padding: "10px" }}>
                 {t.clearCache}
               </GhostBtn>
             </Card>
@@ -1633,13 +2396,200 @@ function MoreScreen({ ctx }) {
             {/* Feedback */}
             <SectionLabel C={C}>SUPPORT & FEEDBACK</SectionLabel>
             <Card C={C} onClick={() => setModal("feedback")}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <MessageSquarePlus size={20} color={C.navy} />
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{
+                  width: 38, height: 38, borderRadius: 19,
+                  background: C.isDark ? "rgba(6, 182, 212, 0.12)" : "rgba(2, 132, 199, 0.1)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}>
+                  <MessageSquarePlus size={19} color={C.accent} />
+                </div>
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 14.5, color: C.ink }}>Send Feedback</div>
-                  <div style={{ fontSize: 12, color: C.inkSoft }}>Report a bug or suggest improvements</div>
+                  <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 1 }}>Report a bug or suggest improvements</div>
                 </div>
               </div>
+            </Card>
+
+            {/* Interactive Guided Tour / Tutorial */}
+            <SectionLabel C={C}>{t.tutorialTour || "APP TOUR & GUIDANCE"}</SectionLabel>
+            <Card
+              id="replay-tutorial-card"
+              C={C}
+              onClick={ctx.onReplayTutorial}
+              style={{ cursor: "pointer", border: `1.5px solid ${C.isDark ? "rgba(99, 102, 241, 0.3)" : "#C7D2FE"}` }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{
+                    width: 38, height: 38, borderRadius: 19,
+                    background: C.isDark ? "rgba(99, 102, 241, 0.2)" : "#EEF2FF",
+                    color: C.primary, display: "flex", alignItems: "center", justifyContent: "center"
+                  }}>
+                    <Sparkles size={19} color={C.primary} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>{t.replayTutorial || "Replay App Tutorial"}</div>
+                    <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 1 }}>{t.replayTutorialDesc || "Take the 5-step guided tour of SurveyPulse anytime"}</div>
+                  </div>
+                </div>
+                <div style={{
+                  padding: "5px 12px", borderRadius: 9999, background: C.isDark ? "rgba(99,102,241,0.16)" : "#EEF2FF",
+                  color: C.primary, fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4
+                }}>
+                  <span>{t.startTour || "Start Tour"}</span>
+                  <ChevronRight size={14} strokeWidth={2.4} />
+                </div>
+              </div>
+            </Card>
+
+            {/* Laptop Dev Preview Button: Non-destructive, kept only in development / localhost */}
+            {(import.meta.env?.DEV || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))) && (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  id="settings-preview-welcome-btn"
+                  onClick={() => {
+                    lockApp();
+                    try {
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('preview', 'welcome');
+                      window.history.replaceState({}, '', url.pathname + '?' + url.searchParams.toString());
+                    } catch {}
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '11px 16px',
+                    borderRadius: 14,
+                    border: `1.5px dashed ${C.line}`,
+                    background: '#FFFFFF',
+                    color: C.primary,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Eye size={16} />
+                  <span>{t.previewWelcomeDev || "Preview Welcome Screen (Dev Preview)"}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Account & Session Section with Log Out */}
+            <SectionLabel C={C}>{t.accountAndSession || "ACCOUNT & SESSION"}</SectionLabel>
+            <Card C={C} style={{ border: `1.5px solid ${C.line}` }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={{
+                    width: 40, height: 40, borderRadius: 20,
+                    background: C.primarySoft, color: C.primary,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontWeight: 800, fontSize: 15,
+                  }}>
+                    {user?.name ? user.name.slice(0, 2).toUpperCase() : <UserIcon size={18} />}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 14, color: C.ink }}>
+                      {user?.name || "Surveyor"}
+                    </div>
+                    <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 1 }}>
+                      {user?.mobile ? `+91 ${user.mobile}` : "PIN Protected Profile"}
+                    </div>
+                  </div>
+                </div>
+                <span style={{
+                  padding: "4px 10px", borderRadius: 9999, fontSize: 11, fontWeight: 700,
+                  background: C.greenSoft, color: C.green,
+                }}>
+                  {t.sessionActive || "Active"}
+                </span>
+              </div>
+
+              {confirmingLogout ? (
+                <div style={{
+                  background: "#FEF2F2",
+                  border: "1px solid #FECDD3",
+                  borderRadius: 14,
+                  padding: "14px 16px",
+                  textAlign: "center",
+                }}>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#991B1B", marginBottom: 6 }}>
+                    {t.logout}?
+                  </div>
+                  <div style={{ fontSize: 12, color: "#B91C1C", marginBottom: 14, lineHeight: 1.45 }}>
+                    {t.logoutConfirm}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <button
+                      type="button"
+                      id="cancel-logout-btn"
+                      onClick={() => setConfirmingLogout(false)}
+                      style={{
+                        padding: "10px 14px",
+                        borderRadius: 10,
+                        border: "1px solid #CBD5E1",
+                        background: "#FFFFFF",
+                        color: "#475569",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {t.cancel || "Cancel"}
+                    </button>
+                    <button
+                      type="button"
+                      id="confirm-logout-btn"
+                      onClick={async () => {
+                        setConfirmingLogout(false);
+                        await logout();
+                      }}
+                      style={{
+                        padding: "10px 14px",
+                        borderRadius: 10,
+                        border: "none",
+                        background: "linear-gradient(135deg, #EF4444 0%, #DC2626 100%)",
+                        color: "#FFFFFF",
+                        fontSize: 13,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        boxShadow: "0 4px 12px rgba(220, 38, 38, 0.25)",
+                      }}
+                    >
+                      {t.logout || "Log Out"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  id="logout-btn"
+                  onClick={() => setConfirmingLogout(true)}
+                  style={{
+                    width: "100%",
+                    padding: "12px 18px",
+                    borderRadius: 12,
+                    border: `1.5px solid #FECDD3`,
+                    background: "#FFF1F2",
+                    color: "#E11D48",
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    transition: "all 0.18s ease",
+                  }}
+                >
+                  <LogOut size={16} strokeWidth={2.4} />
+                  <span>{t.logout || "Log Out"}</span>
+                </button>
+              )}
             </Card>
           </>
         )}
@@ -1649,7 +2599,7 @@ function MoreScreen({ ctx }) {
 }
 
 function SectionLabel({ children, C }) {
-  return <div style={{ fontSize: 12, color: C?.inkSoft || "#5B5A4E", fontWeight: 700, margin: "16px 0 8px", letterSpacing: 0.3 }}>{children}</div>;
+  return <div style={{ fontSize: 11.5, color: C?.inkSoft || "#64748B", fontWeight: 800, margin: "18px 0 8px 4px", letterSpacing: 0.6, textTransform: "uppercase" }}>{children}</div>;
 }
 
 function FeedbackSheet({ ctx, onClose }) {
@@ -2182,7 +3132,7 @@ function AddSurveyorDetailsSheet({ ctx, consignmentId, onClose }) {
         ) : (
           <>
             <input style={{ ...inputStyle(C), marginBottom: 8 }} placeholder="Surveyor name" value={name} onChange={(e) => setName(e.target.value)} />
-            <input style={inputStyle(C)} placeholder="Mobile (optional)" value={mobile} onChange={(e) => setMobile(e.target.value)} />
+            <input style={inputStyle(C)} placeholder="Mobile Number" value={mobile} onChange={(e) => setMobile(e.target.value)} />
           </>
         )}
       </Field>
@@ -2337,7 +3287,7 @@ function SurveyorPaymentSheet({ ctx, assignmentId, onClose }) {
 
   return (
     <Sheet title="Surveyor Payment / Payout" onClose={onClose} C={C}>
-      <Field label="Total Payable (Agreed fee, ₹)" C={C}><input type="number" style={inputStyle(C)} value={payable} onChange={(e) => setPayable(e.target.value)} placeholder="Agreed fee" /></Field>
+      <Field label="Total Payable (₹)" C={C}><input type="number" style={inputStyle(C)} value={payable} onChange={(e) => setPayable(e.target.value)} placeholder="0" /></Field>
       <Field label="Payout Type" C={C}>
         <div style={{ display: "flex", gap: 8 }}>
           <FilterChip active={kind === "Payment"} onClick={() => setKind("Payment")} C={C}>Full/Partial Payment</FilterChip>
@@ -2361,7 +3311,10 @@ function SurveyorPaymentSheet({ ctx, assignmentId, onClose }) {
 
 /* ---------- STYLES HELPERS ---------- */
 const inputStyle = (C) => ({
-  width: "100%", padding: "10px 12px", borderRadius: 8, border: `1px solid ${C?.line || "#DAD2BC"}`,
-  background: C?.inputBg || "#fff", fontSize: 14, color: C?.ink || "#20283B", boxSizing: "border-box", fontFamily: "inherit",
+  width: "100%", padding: "12px 14px", borderRadius: 14,
+  border: `1.5px solid ${C?.line || "#E9EDF5"}`,
+  background: C?.inputBg || "#FFFFFF", fontSize: 14,
+  color: C?.ink || "#1E293B", boxSizing: "border-box", fontFamily: "inherit",
+  transition: "border-color 0.15s ease, box-shadow 0.15s ease",
 });
-const textareaStyle = (C) => ({ ...inputStyle(C), minHeight: 68, resize: "vertical" });
+const textareaStyle = (C) => ({ ...inputStyle(C), minHeight: 74, resize: "vertical" });

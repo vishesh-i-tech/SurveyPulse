@@ -1,7 +1,7 @@
-import { getStoredToken, setStoredToken, getStoredUser, setStoredUser } from './offlineStorage';
+import { getStoredToken, setStoredToken, getStoredUser, setStoredUser } from './offlineStorage.js';
 
 // Configurable API base URL: defaults to '/api' for web & vite proxy, or absolute URL for standalone mobile APK
-const envApiUrl = import.meta.env.VITE_API_URL || '';
+const envApiUrl = typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL ? import.meta.env.VITE_API_URL : '';
 const API_BASE = envApiUrl ? `${envApiUrl.replace(/\/+$/, '')}/api` : '/api';
 
 export class NetworkError extends Error {

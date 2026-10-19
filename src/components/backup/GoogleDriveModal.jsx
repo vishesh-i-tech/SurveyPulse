@@ -322,7 +322,7 @@ export default function GoogleDriveModal({ ctx, onClose }) {
               <Cloud size={20} />
             </div>
             <div>
-              <div style={{ fontFamily: "'Roboto Slab', serif", fontSize: 16.5, fontWeight: 700, color: C.ink }}>
+              <div style={{ fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif", fontSize: 16.5, fontWeight: 800, color: C.ink }}>
                 {t.googleDriveBackup}
               </div>
               <div style={{ fontSize: 11.5, color: C.inkSoft }}>

@@ -9,9 +9,9 @@ import {
 } from './backupEngine.js';
 import { getSyncQueue, setSyncQueue } from './offlineStorage.js';
 
-const DATA_KEY = 'surveypulse_local_db_v2';
-const SETTINGS_KEY = 'surveypulse_app_settings_v2';
-const AUTH_KEY = 'surveypulse_local_auth_v2';
+export const AUTH_KEY = 'surveypulse_local_auth_v2';
+export const DATA_KEY = 'surveypulse_local_db_v2';
+export const SETTINGS_KEY = 'surveypulse_app_settings_v2';
 
 const emptyDatabase = {
   headSurveyors: [],
@@ -29,12 +29,13 @@ const defaultSettings = {
   autoLockMinutes: 5,
   uninstallProtection: false,
   lastBackupDate: null,
+  tutorialCompleted: false,
 };
 
 // ---------------------------------------------------------------------------
-// Universal Key-Value Storage Helper (Capacitor Preferences + LocalStorage fallback)
-// ---------------------------------------------------------------------------
-async function getStorageItem(key, fallback = null) {
+const memoryStore = new Map();
+
+export async function getStorageItem(key, fallback = null) {
   try {
     const { value } = await Preferences.get({ key });
     if (value !== null && value !== undefined) {
@@ -44,24 +45,47 @@ async function getStorageItem(key, fallback = null) {
         return value;
       }
     }
-  } catch (err) {
-    // Fallback to localStorage
+  } catch (err) {}
+
+  try {
+    const val = localStorage.getItem(key);
+    if (val !== null && val !== undefined) return JSON.parse(val);
+  } catch {}
+
+  if (memoryStore.has(key)) {
     try {
-      const val = localStorage.getItem(key);
-      if (val !== null) return JSON.parse(val);
-    } catch {}
+      return JSON.parse(memoryStore.get(key));
+    } catch {
+      return memoryStore.get(key);
+    }
   }
+
   return fallback;
 }
 
-async function setStorageItem(key, value) {
+export async function setStorageItem(key, value) {
   const strVal = typeof value === 'string' ? value : JSON.stringify(value);
+  memoryStore.set(key, strVal);
   try {
     await Preferences.set({ key, value: strVal });
   } catch {}
   try {
     localStorage.setItem(key, strVal);
   } catch {}
+}
+
+export async function removeStorageItem(key) {
+  memoryStore.delete(key);
+  try {
+    await Preferences.remove({ key });
+  } catch {}
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+export function clearMemoryStore() {
+  memoryStore.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -148,13 +172,84 @@ export async function saveSettings(settings) {
 // ---------------------------------------------------------------------------
 // Local Auth Management (Mobile Number + Hashed PIN)
 // ---------------------------------------------------------------------------
+export const LEGACY_AUTH_KEYS = [
+  'surveypulse_local_auth',
+  'surveypulse_auth',
+  'surveypulse_user',
+  'surveypulse_local_auth_v1',
+  'surveypulse_user_auth',
+  'surveypulse_auth_user',
+];
+
+export function normalizeAuthRecord(raw) {
+  if (!raw) return null;
+  let data = raw;
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!data || typeof data !== 'object') return null;
+
+  // Extract user info cleanly whether flat or nested
+  const rawUser = data.user || data;
+  const rawMobile = rawUser.mobile || rawUser.phoneNumber || rawUser.phone || '';
+  const cleanMobile = String(rawMobile).trim().replace(/\D/g, '');
+  const userName = String(rawUser.name || rawUser.fullName || 'Surveyor').trim();
+
+  const hashedPin = data.hashedPin || data.pinHash || data.passwordHash || null;
+  const pin = data.pin ? String(data.pin).trim() : null;
+
+  // An account must have at least a hashedPin or pin
+  if (!hashedPin && !pin) {
+    return null;
+  }
+
+  return {
+    user: {
+      name: userName || 'Surveyor',
+      mobile: cleanMobile,
+      registeredAt: rawUser.registeredAt || rawUser.createdAt || new Date().toISOString(),
+    },
+    hashedPin,
+    pin,
+    securityQuestion: data.securityQuestion || 'What is your birthplace?',
+    securityAnswer: data.securityAnswer ? String(data.securityAnswer).trim().toLowerCase() : '',
+  };
+}
+
 export async function loadLocalAuth() {
-  return await getStorageItem(AUTH_KEY, null);
+  // 1. Try primary AUTH_KEY first
+  const primary = await getStorageItem(AUTH_KEY, null);
+  if (primary) {
+    const normalized = normalizeAuthRecord(primary);
+    if (normalized) return normalized;
+  }
+
+  // 2. Fall back to all known legacy auth keys to preserve existing accounts
+  for (const legacyKey of LEGACY_AUTH_KEYS) {
+    const legacyItem = await getStorageItem(legacyKey, null);
+    if (legacyItem) {
+      const normalized = normalizeAuthRecord(legacyItem);
+      if (normalized) {
+        // Forward migrate to primary AUTH_KEY so future loads are immediate
+        try {
+          await setStorageItem(AUTH_KEY, normalized);
+        } catch {}
+        return normalized;
+      }
+    }
+  }
+
+  return null;
 }
 
 export async function saveLocalAuth(authData) {
-  await setStorageItem(AUTH_KEY, authData);
-  return authData;
+  const normalized = normalizeAuthRecord(authData) || authData;
+  await setStorageItem(AUTH_KEY, normalized);
+  return normalized;
 }
 
 // ---------------------------------------------------------------------------

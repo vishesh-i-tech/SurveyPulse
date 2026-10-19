@@ -20,9 +20,18 @@ export function LocalAuthProvider({ children }) {
       try {
         const stored = await loadLocalAuth();
         if (mounted) {
-          if (stored && stored.user && stored.hashedPin) {
+          if (stored && stored.user && (stored.hashedPin || stored.pin)) {
+            // Auto-upgrade legacy unhashed PIN if needed
+            if (!stored.hashedPin && stored.pin) {
+              try {
+                stored.hashedPin = await hashPin(stored.pin);
+                await saveLocalAuth(stored);
+              } catch (e) {
+                console.warn('Could not auto-hash legacy PIN:', e);
+              }
+            }
             setAuthData(stored);
-            // If user exists, start in locked state for security
+            // If user account exists, start in locked state for security
             setIsLocked(true);
           } else {
             setAuthData(null);
@@ -111,18 +120,34 @@ export function LocalAuthProvider({ children }) {
   // 2. LOGIN (Unlock with PIN)
   const login = async ({ mobile, pin }) => {
     setAuthError(null);
-    if (!authData || !authData.hashedPin) {
+    if (!authData || (!authData.hashedPin && !authData.pin)) {
       return { success: false, error: 'No account found. Please register first.' };
     }
 
     const cleanMobile = String(mobile || '').trim().replace(/\D/g, '');
-    if (cleanMobile && authData.user.mobile !== cleanMobile) {
+    const userMobile = String(authData.user?.mobile || '').trim().replace(/\D/g, '');
+    if (cleanMobile && userMobile && cleanMobile !== userMobile) {
       const err = 'Mobile number does not match registered account.';
       setAuthError(err);
       return { success: false, error: err };
     }
 
-    const isMatch = await verifyPin(pin, authData.hashedPin);
+    let isMatch = false;
+    if (authData.hashedPin) {
+      isMatch = await verifyPin(pin, authData.hashedPin);
+    }
+    if (!isMatch && authData.pin) {
+      isMatch = (String(pin).trim() === String(authData.pin).trim());
+      if (isMatch) {
+        try {
+          const hashedPin = await hashPin(pin);
+          const upgraded = { ...authData, hashedPin };
+          await saveLocalAuth(upgraded);
+          setAuthData(upgraded);
+        } catch {}
+      }
+    }
+
     if (!isMatch) {
       const err = 'Incorrect PIN. Please try again.';
       setAuthError(err);
@@ -145,8 +170,24 @@ export function LocalAuthProvider({ children }) {
   // 3. UNLOCK with PIN
   const unlockWithPin = async (pin) => {
     setAuthError(null);
-    if (!authData?.hashedPin) return false;
-    const isMatch = await verifyPin(pin, authData.hashedPin);
+    if (!authData?.hashedPin && !authData?.pin) return false;
+
+    let isMatch = false;
+    if (authData.hashedPin) {
+      isMatch = await verifyPin(pin, authData.hashedPin);
+    }
+    if (!isMatch && authData.pin) {
+      isMatch = (String(pin).trim() === String(authData.pin).trim());
+      if (isMatch) {
+        try {
+          const hashedPin = await hashPin(pin);
+          const upgraded = { ...authData, hashedPin };
+          await saveLocalAuth(upgraded);
+          setAuthData(upgraded);
+        } catch {}
+      }
+    }
+
     if (isMatch) {
       setIsLocked(false);
       return true;
@@ -206,6 +247,12 @@ export function LocalAuthProvider({ children }) {
   const lockApp = () => setIsLocked(true);
 
   const logout = async () => {
+    try {
+      const { authApi } = await import('../services/apiClient');
+      if (authApi && typeof authApi.logout === 'function') {
+        await authApi.logout().catch(() => {});
+      }
+    } catch {}
     setIsLocked(true);
   };
 
@@ -213,7 +260,7 @@ export function LocalAuthProvider({ children }) {
     <LocalAuthContext.Provider
       value={{
         user: authData?.user || null,
-        hasAccount: !!authData?.hashedPin,
+        hasAccount: !!(authData && (authData.hashedPin || authData.pin) && authData.user),
         isLocked,
         loading,
         authError,

@@ -23,6 +23,12 @@ import {
   UnsupportedSchemaError,
   BackupError,
 } from './backupEngine.js';
+import {
+  isNativeAndroid,
+  startNativeGoogleAuth,
+  getNativeAccessToken,
+  disconnectNativeGoogleAuth,
+} from './nativeGoogleAuth.js';
 
 export const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
@@ -136,6 +142,18 @@ export async function getValidAccessToken() {
   }
 
   if (!isSessionValid()) {
+    if (isNativeAndroid()) {
+      try {
+        const fresh = await getNativeAccessToken();
+        if (fresh && fresh.accessToken) {
+          activeSession.accessToken = fresh.accessToken;
+          activeSession.expiresAt = Date.now() + (fresh.expiresIn || 3600) * 1000;
+          return activeSession.accessToken;
+        }
+      } catch {
+        // Fall through to auth expired
+      }
+    }
     activeSession = null;
     throw new GoogleAuthError('Google authorization has expired. Please reconnect your Google account.', 'AUTH_EXPIRED');
   }
@@ -150,6 +168,15 @@ export async function disconnectGoogleAccount() {
   const token = activeSession?.accessToken;
   activeSession = null;
   customTokenProvider = null;
+
+  if (isNativeAndroid()) {
+    try {
+      await disconnectNativeGoogleAuth(token);
+    } catch {
+      // Non-fatal if native revocation fails
+    }
+    return true;
+  }
 
   if (token && typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
     try {
@@ -184,10 +211,11 @@ export async function fetchGoogleUserProfile(accessToken) {
 }
 
 /**
- * Connect Google Account via official Google Identity Services (GIS) on Web.
+ * Connect Google Account via official Google Identity Services (GIS) on Web
+ * or Google Play Services on Android.
  */
 export async function connectGoogleAccount() {
-  // If a custom token provider is set (e.g. Capacitor Native Google Auth), use it
+  // If a custom token provider is set (e.g. for testing mocks), use it
   if (customTokenProvider) {
     const token = await customTokenProvider();
     const profile = await fetchGoogleUserProfile(token);
@@ -205,6 +233,30 @@ export async function connectGoogleAccount() {
       'Google OAuth Client ID is not configured. Please set VITE_GOOGLE_CLIENT_ID in your .env.local file.',
       'CONFIG_MISSING'
     );
+  }
+
+  // Native Android Platform Authentication (Google Play Services Bridge)
+  if (isNativeAndroid()) {
+    try {
+      const tokenResult = await startNativeGoogleAuth({
+        clientId,
+        scope: authConfig.scope,
+      });
+      const profile = (tokenResult.account && tokenResult.account.email)
+        ? tokenResult.account
+        : await fetchGoogleUserProfile(tokenResult.accessToken);
+      activeSession = {
+        accessToken: tokenResult.accessToken,
+        expiresAt: Date.now() + (tokenResult.expiresIn || 3600) * 1000,
+        account: profile || { name: 'Google User', email: '' },
+      };
+      return getConnectedAccount();
+    } catch (nativeErr) {
+      throw new GoogleAuthError(
+        nativeErr.message || 'Native Google authentication failed',
+        nativeErr.code || 'NATIVE_AUTH_ERROR'
+      );
+    }
   }
 
   if (typeof window === 'undefined') {

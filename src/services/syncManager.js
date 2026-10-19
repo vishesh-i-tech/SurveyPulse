@@ -7,7 +7,7 @@ import {
   visitsApi,
   feedbackApi,
   NetworkError,
-} from './apiClient';
+} from './apiClient.js';
 import {
   getSyncQueue,
   addToSyncQueue,
@@ -15,7 +15,7 @@ import {
   clearSyncQueue,
   getCachedUserData,
   setCachedUserData,
-} from './offlineStorage';
+} from './offlineStorage.js';
 
 // Event listeners for sync state changes and notifications
 const syncListeners = new Set();
@@ -287,6 +287,134 @@ export async function executeWithOfflineSupport({
 }
 
 /**
+ * Find an existing server entity that matches the payload by natural keys
+ * to prevent duplicate server records when restoring or replaying operations.
+ */
+export async function findDuplicateServerRecord(actionType, payload) {
+  if (!payload || typeof payload !== 'object') return null;
+
+  try {
+    switch (actionType) {
+      case 'saveCompany': {
+        if (!payload.name) return null;
+        const list = await companiesApi.getAll();
+        const searchName = String(payload.name).trim().toLowerCase();
+        return (list || []).find(c => c.name && c.name.trim().toLowerCase() === searchName) || null;
+      }
+
+      case 'saveConsignment': {
+        const list = await consignmentsApi.getAll();
+        const ref = payload.ref_id ? String(payload.ref_id).trim() : null;
+        if (ref) {
+          const matchRef = (list || []).find(c => c.ref_id && c.ref_id.trim() === ref);
+          if (matchRef) return matchRef;
+        }
+        if (payload.insured_name && payload.received_date) {
+          const matchInsured = (list || []).find(
+            c => c.insured_name === payload.insured_name &&
+                 c.received_date === payload.received_date &&
+                 (payload.company_id ? c.company_id === payload.company_id : true)
+          );
+          if (matchInsured) return matchInsured;
+        }
+        return null;
+      }
+
+      case 'saveSurveyor': {
+        const list = await surveyorsApi.getAll();
+        const mobile = payload.mobile ? String(payload.mobile).trim() : null;
+        if (mobile) {
+          const matchMobile = (list || []).find(s => s.mobile && s.mobile.trim() === mobile);
+          if (matchMobile) return matchMobile;
+        }
+        if (payload.name) {
+          const name = String(payload.name).trim().toLowerCase();
+          const matchName = (list || []).find(s => s.name && s.name.trim().toLowerCase() === name);
+          if (matchName) return matchName;
+        }
+        return null;
+      }
+
+      case 'saveAssignment': {
+        if (!payload.consignment_id) return null;
+        const list = await assignmentsApi.getAll();
+        return (list || []).find(
+          a => a.consignment_id === payload.consignment_id &&
+               ((payload.surveyor_id && a.surveyor_id === payload.surveyor_id) ||
+                (payload.ad_hoc_name && a.ad_hoc_name === payload.ad_hoc_name))
+        ) || null;
+      }
+
+      case 'savePayment': {
+        const list = await paymentsApi.getAll();
+        const txnId = payload.txn_id ? String(payload.txn_id).trim() : null;
+        if (txnId) {
+          const matchTxn = (list || []).find(p => p.txn_id && p.txn_id.trim() === txnId);
+          if (matchTxn) return matchTxn;
+        }
+        if (payload.consignment_id && payload.amount && payload.date) {
+          const matchPay = (list || []).find(
+            p => p.consignment_id === payload.consignment_id &&
+                 Number(p.amount) === Number(payload.amount) &&
+                 p.date === payload.date
+          );
+          if (matchPay) return matchPay;
+        }
+        return null;
+      }
+
+      default:
+        return null;
+    }
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * Check if the server record is newer than the local queued mutation timestamp
+ * to prevent restored older operations from overwriting newer server records.
+ */
+export async function isServerRecordNewer(actionType, id, localTimestamp) {
+  if (!id || !localTimestamp) return false;
+
+  try {
+    let serverRecord = null;
+    switch (actionType) {
+      case 'saveCompany':
+        serverRecord = await companiesApi.getById(id);
+        break;
+      case 'saveConsignment':
+        serverRecord = await consignmentsApi.getById(id);
+        break;
+      case 'saveSurveyor':
+        serverRecord = await surveyorsApi.getById(id);
+        break;
+      case 'saveAssignment':
+        serverRecord = await assignmentsApi.getById(id);
+        break;
+      case 'savePayment':
+        serverRecord = await paymentsApi.getById(id);
+        break;
+      default:
+        return false;
+    }
+
+    if (!serverRecord) return false;
+
+    const serverTimeStr = serverRecord.updated_at || serverRecord.created_at;
+    if (!serverTimeStr) return false;
+
+    const serverTime = new Date(serverTimeStr).getTime();
+    const localTime = new Date(localTimestamp).getTime();
+
+    return !isNaN(serverTime) && !isNaN(localTime) && serverTime > localTime;
+  } catch (err) {
+    return false;
+  }
+}
+
+/**
  * Sync all pending offline actions with the backend server
  */
 export async function syncPendingActions(onProgress) {
@@ -324,6 +452,48 @@ export async function syncPendingActions(onProgress) {
 
         const isNew = !item.originalId || String(item.originalId).startsWith('offline_');
         let serverRes = null;
+
+        // 1. Conflict Check: Prevent duplicate server records (especially for restored operations)
+        if (isNew) {
+          const existingDuplicate = await findDuplicateServerRecord(item.actionType, mappedPayload);
+          if (existingDuplicate?.id) {
+            console.warn(`Prevented duplicate server record for ${item.actionType}: mapping ${item.entityId} to server ID ${existingDuplicate.id}`);
+            if (item.entityId) {
+              idMap[item.entityId] = existingDuplicate.id;
+            }
+            await removeFromSyncQueue(item.id);
+            syncedCount++;
+            notifySyncListeners({
+              type: 'conflict_resolved',
+              reason: 'duplicate_prevented',
+              actionType: item.actionType,
+              entityId: item.entityId,
+              serverId: existingDuplicate.id,
+            });
+            if (typeof onProgress === 'function') {
+              onProgress({ synced: syncedCount, total: queue.length });
+            }
+            continue;
+          }
+        } else {
+          // 2. Conflict Check: Prevent overwriting newer server data with stale restored mutations
+          const serverIsNewer = await isServerRecordNewer(item.actionType, item.originalId, item.timestamp);
+          if (serverIsNewer) {
+            console.warn(`Server record is newer than queued mutation for ${item.actionType} (${item.originalId}). Skipping overwrite to protect server integrity.`);
+            await removeFromSyncQueue(item.id);
+            syncedCount++;
+            notifySyncListeners({
+              type: 'conflict_resolved',
+              reason: 'server_is_newer',
+              actionType: item.actionType,
+              entityId: item.originalId,
+            });
+            if (typeof onProgress === 'function') {
+              onProgress({ synced: syncedCount, total: queue.length });
+            }
+            continue;
+          }
+        }
 
         switch (item.actionType) {
           case 'saveCompany':

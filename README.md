@@ -1,171 +1,115 @@
-# 🚀 SurveyPulse — Survey Management with Auth & Cloud Database
+# SurveyPulse — Smart Survey Management & Analytics
 
-A modern, full-stack Survey Management web application built with **React**, featuring end-to-end **Authentication**, **Role-Based Access Control (RBAC)**, and **Cloud Database (Supabase PostgreSQL / Firebase)** integration with **Row Level Security (RLS)**.
+A modern, offline-first survey, consignment, and field surveyor management platform built with **React 18**, **Vite**, **Capacitor**, and **Android**.
 
----
-
-## 🌟 Key Features
-
-### 1. 🔐 Complete Authentication System
-- **Login Flow**: Email & Password validation with "Remember Me" session persistence and brute-force protection.
-- **Register Flow**: Name, Email, Password, Confirm Password with live complexity validator and Role selection.
-- **Password Recovery**: Forgot Password (reset email trigger) and Reset Password (token/password update).
-- **Session Management**: Persistent JWT sessions across browser refreshes.
-- **Protected Routes**: Automatic redirection for unauthenticated visits and role-based guards.
-- **Role-Based Views**:
-  - **Survey Creator / Admin**: Access to "My Surveys", "Create Survey Builder", "Responses & Real-time Analytics", status toggling (Draft/Published/Closed), and data export (CSV/JSON).
-  - **Respondent**: Access to "Available Surveys" and "My Submitted Responses" history.
-
-### 2. ☁️ Cloud Database Architecture
-- **Tables / Collections**:
-  - `profiles`: `id`, `name`, `email`, `role`, `created_at`
-  - `surveys`: `id`, `title`, `description`, `created_by`, `questions` (JSONB), `status`, `created_at`, `updated_at`
-  - `responses`: `id`, `survey_id`, `respondent_id`, `answers` (JSONB), `submitted_at`
-- **Security Rules (RLS)**:
-  - Authenticated users can read/write their own profile.
-  - Respondents can ONLY read surveys with status `published`.
-  - Respondents can ONLY insert and read their own responses.
-  - Creators can view all responses to surveys they created and perform CRUD operations on their own surveys.
+SurveyPulse operates seamlessly offline with local device persistence and provides user-initiated, cryptographically signed backups to Google Drive.
 
 ---
 
-## ⚙️ Quick Start & Setup
+## 📚 Project Documentation
+
+Comprehensive documentation is organized in the [`docs/`](file:///d:/TECH/survey%20pulse%20APK/docs/) directory:
+
+- 🚀 [**Getting Started**](file:///d:/TECH/survey%20pulse%20APK/docs/Getting%20Started.md) — Prerequisites, installation, environment setup, and development server.
+- 🏛️ [**Project Architecture**](file:///d:/TECH/survey%20pulse%20APK/docs/Project%20Architecture.md) — System architecture, 3-tier local storage, data entities, and native Capacitor plugins.
+- 🧪 [**Testing Guide**](file:///d:/TECH/survey%20pulse%20APK/docs/Testing%20Guide.md) — Node.js native test runner, test execution commands, and verified test suites (93/93 tests).
+- 💾 [**Backup and Restore Guide**](file:///d:/TECH/survey%20pulse%20APK/docs/Backup%20and%20Restore%20Guide.md) — SHA-256 integrity, safety snapshots, atomic rollback, and Google Drive `appDataFolder` integration.
+- 📦 [**Release Guide**](file:///d:/TECH/survey%20pulse%20APK/docs/Release%20Guide.md) — Android build toolchain, keystore configuration, APK compilation, and verification.
+- 🌐 [**Web Deployment Guide**](file:///d:/TECH/survey%20pulse%20APK/docs/Web%20Deployment%20Guide.md) — Static Vite SPA build, Vercel deployment, SPA routing rewrites, and backend requirements.
+
+---
+
+## ⚡ Quick Start
 
 ### 1. Install Dependencies
 ```bash
 npm install
 ```
 
-### 2. Configure Your Cloud Database (.env.local)
-
-Copy `.env.example` to `.env.local`:
+### 2. Configure Environment (Optional)
 ```bash
 cp .env.example .env.local
 ```
+> If `.env.local` is omitted, SurveyPulse automatically runs in **Local Fallback Mode** with zero configuration.
 
-Open `.env.local` and add your credentials:
-```env
-# Optional Cloud Database (Supabase)
-VITE_SUPABASE_URL=https://your-project-id.supabase.co
-VITE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
-
-# Optional Google Drive Cloud Backup (Phase 3)
-VITE_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
-```
-
-> 💡 **Note**: If you don't configure credentials immediately, the app will automatically run in **Local Fallback Mode** with local JSON storage, local `.surveybackup` export/import, and offline-first persistence without crashing!
-
----
-
-### 3. Run Database Schema & Security Rules in Supabase
-
-1. Go to your [Supabase Dashboard](https://supabase.com/dashboard) and select your project.
-2. In the left navigation, click on **SQL Editor**.
-3. Click **New query**, paste the entire contents of [`supabase_schema.sql`](file:///d:/TECH/surveymanagement/supabase_schema.sql), and click **Run**.
-4. This will automatically create:
-   - `profiles`, `surveys`, and `responses` tables with indexes and constraints.
-   - An auth trigger `on_auth_user_created` that syncs new users to `profiles`.
-   - All Row Level Security (RLS) policies.
-
----
-
-### 4. (Optional) Firebase Setup
-
-If you prefer using **Firebase** instead of Supabase:
-1. Create a project at [Firebase Console](https://console.firebase.google.com).
-2. Enable **Authentication** (Email/Password provider).
-3. Enable **Cloud Firestore Database**.
-4. In Firestore **Rules**, copy and paste the rules from [`firestore.rules`](file:///d:/TECH/surveymanagement/firestore.rules).
-5. Add your Firebase keys into `.env.local`.
-
----
-
-### 5. Start Development Server
-
+### 3. Start Development Server
 ```bash
 npm run dev
 ```
+- Frontend: `http://localhost:5173`
+- Mock Backend API: `http://localhost:5000`
 
-Visit `http://localhost:5173` in your browser.
-
----
-
-### 6. Google Drive Backup & Restore UI (Phase 4)
-
-SurveyPulse provides a dedicated, hardened Google Drive Backup & Restore interface accessible directly from the **Settings / More** screen:
-
-1. Tap **More** in the bottom navigation.
-2. Under **Backup & Data Storage**, tap **Google Drive Backup & Restore**.
-3. **Connect Account**: Authorize your Google account using the least-privilege `drive.appdata` scope (hidden private app folder).
-4. **Manual Backup**: Tap **Back Up to Drive Now** to create a cryptographically signed SHA-256 backup payload and upload it to Google Drive.
-5. **Restore with Rollback Protection**:
-   - Tap **Restore from Drive** on any available cloud backup.
-   - The backup payload is downloaded and verified against its SHA-256 integrity digest.
-   - An itemized side-by-side comparison table displays current local records versus incoming backup records.
-   - Upon confirmation, an automatic pre-restore safety snapshot is created. If any write failure occurs, your existing local records are 100% restored.
-6. **Localization**: Fully translated in both **English** and **हिन्दी (Hindi)**.
-
----
-
-### 7. Run Automated Test Suite
-
+### 4. Run Automated Tests
 ```bash
 npm test
 ```
+Executes all 93 tests using Node's native test runner (`node --test`).
 
-Executes the 30 automated unit and integration tests covering:
-1. `backupEngine.test.js` (10 tests): Canonical JSON serialization, Web Crypto SHA-256 integrity verification, credential stripping, and rollback safety.
-2. `googleDriveService.test.js` (11 tests): OAuth session management, appDataFolder operations, multipart upload, integrity verification, safe pruning, and read-only upload guarantees.
-3. `backupUIIntegration.test.js` (9 tests): Complete English/Hindi localization parity, OAuth state lifecycle, pre-restore validation comparison, and safety rollback guarantees.
+### 5. Build for Production
+- **Web App**: `npm run build` (outputs to `dist/`)
+- **Android App**: `npm run build:mobile && cd android && ./gradlew assembleDebug`
 
+---
 
-## 🧪 Testing Accounts (Demo / Fallback Mode)
+## 📱 Android Distribution
 
-For quick testing without creating new accounts, you can use the built-in 1-click demo buttons on the login screen or enter:
+The verified installable Android package is located at:
+```
+release/SurveyPulse.apk
+```
+- **Application ID**: `com.surveypulse.app`
+- **Version**: 1.0 (Version Code: 1)
+- **Signature Scheme**: APK Signature Scheme v2 (Verified)
+- **Min SDK**: API 24 (Android 7.0) | **Target SDK**: API 35 (Android 15)
 
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Admin / Creator** | `admin@surveypulse.com` | `Admin@1234` |
-| **Respondent** | `respondent@surveypulse.com` | `Respondent@1234` |
+See the [Release Guide](file:///d:/TECH/survey%20pulse%20APK/docs/Release%20Guide.md) for full signing details and verification commands.
 
 ---
 
 ## 📂 Project Structure
 
 ```
-├── .env.example                # Environment variables template
-├── .env.local                  # Local credentials file (gitignored)
-├── firestore.rules             # Firebase Firestore security rules
-├── index.html                  # HTML template with Google Fonts
-├── package.json                # Dependencies and build scripts
-├── README.md                   # Project documentation
-├── supabase_schema.sql         # Supabase PostgreSQL schema & RLS rules
-├── survey-app.jsx              # React app export alias
-├── vite.config.js              # Vite React configuration
-└── src/
-    ├── App.jsx                 # Main application shell & routing
-    ├── index.css               # Design tokens, themes & animations
-    ├── main.jsx                # React DOM entry
-    ├── components/
-    │   ├── auth/
-    │   │   ├── ForgotPasswordModal.jsx
-    │   │   ├── LoginPage.jsx
-    │   │   ├── ProtectedRoute.jsx
-    │   │   ├── RegisterPage.jsx
-    │   │   └── ResetPasswordModal.jsx
-    │   ├── common/
-    │   │   └── Navbar.jsx
-    │   ├── dashboard/
-    │   │   ├── AdminDashboard.jsx
-    │   │   └── RespondentDashboard.jsx
-    │   └── survey/
-    │       ├── SurveyBuilder.jsx
-    │       ├── SurveyResponsesView.jsx
-    │       └── SurveyTaker.jsx
-    ├── context/
-    │   └── AuthContext.jsx     # Authentication state & session manager
-    ├── lib/
-    │   └── supabase.js         # Supabase client & fallback provider
-    └── services/
-        └── surveyService.js    # Cloud database CRUD operations
+SurveyPulse/
+├── docs/                           # Project documentation guides
+│   ├── Backup and Restore Guide.md # Cryptographic backup & Google Drive guide
+│   ├── Getting Started.md          # Setup & quick-start guide
+│   ├── Project Architecture.md     # Architecture, storage & plugins
+│   ├── Release Guide.md            # Android release & APK verification guide
+│   ├── Testing Guide.md            # Automated test suite documentation
+│   └── Web Deployment Guide.md     # Vercel & web hosting guide
+├── release/                        # Distributable Android packages
+│   └── SurveyPulse.apk             # Verified distributable debug APK
+├── android/                        # Capacitor Android native project
+│   ├── app/                        # Android application module
+│   │   ├── build.gradle            # Android app Gradle build script
+│   │   └── src/main/java/          # Native plugins (GoogleDriveAuth, ContactPicker)
+│   └── build.gradle                # Project root Gradle build script
+├── public/                         # Static assets (favicons, app icons, logo)
+├── scripts/                        # Build & asset generation utilities
+├── server/                         # Express mock REST backend
+├── src/                            # React 18 frontend source code
+│   ├── components/                 # UI components (auth, backup, jobs, tutorial)
+│   ├── context/                    # React context providers (LocalAuth, Network)
+│   ├── services/                   # Application services (localDb, backup, sync)
+│   ├── utils/                      # Utilities (i18n, crypto, biometrics)
+│   ├── App.jsx                     # Root application component & routing
+│   ├── index.css                   # Global styles & design system
+│   └── main.jsx                    # React entry point
+├── tests/                          # Automated test suites (Node.js test runner)
+├── .env.example                    # Template for environment variables
+├── .gitignore                      # Git ignored files & patterns
+├── capacitor.config.json           # Capacitor mobile configuration
+├── index.html                      # HTML entry template
+├── package.json                    # Project dependencies & npm scripts
+├── vercel.json                     # Vercel SPA routing rewrites
+└── vite.config.js                  # Vite configuration & proxy settings
 ```
+
+---
+
+## 🔒 Security & Data Privacy
+
+- **No Secrets in Client Builds**: Secrets are never bundled into client distributions.
+- **Zero-Permission Contact Picker**: Integrates Android's system contact picker intent; does not request or require broad `READ_CONTACTS` permissions.
+- **In-Memory Volatile Tokens**: Google OAuth access tokens are kept solely in memory with automatic expiration handling.
+- **Local Source of Truth**: All operational records reside locally on the device; cloud operations are strictly user-directed.

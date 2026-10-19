@@ -5,9 +5,11 @@ const SYNC_QUEUE_KEY = 'surveypulse_sync_queue';
 const AUTH_TOKEN_KEY = 'surveypulse_auth_token';
 const AUTH_USER_KEY = 'surveypulse_auth_user';
 
+const memoryStore = new Map();
+
 /**
  * Universal key-value storage wrapper
- * Uses Capacitor Preferences (Native SharedPreferences on Android) with automatic fallback to localStorage
+ * Uses Capacitor Preferences (Native SharedPreferences on Android) with automatic fallback to localStorage and memoryStore
  */
 export async function storageGet(key, defaultValue = null) {
   try {
@@ -19,46 +21,46 @@ export async function storageGet(key, defaultValue = null) {
         return value;
       }
     }
-  } catch (err) {
-    // Fallback to localStorage if Capacitor Preferences fails
-    try {
-      const val = localStorage.getItem(key);
-      if (val !== null) {
-        try {
-          return JSON.parse(val);
-        } catch {
-          return val;
-        }
+  } catch (err) {}
+
+  try {
+    const val = localStorage.getItem(key);
+    if (val !== null && val !== undefined) {
+      try {
+        return JSON.parse(val);
+      } catch {
+        return val;
       }
-    } catch {}
+    }
+  } catch {}
+
+  if (memoryStore.has(key)) {
+    try {
+      return JSON.parse(memoryStore.get(key));
+    } catch {
+      return memoryStore.get(key);
+    }
   }
+
   return defaultValue;
 }
 
 export async function storageSet(key, value) {
   const strVal = typeof value === 'string' ? value : JSON.stringify(value);
+  memoryStore.set(key, strVal);
   try {
     await Preferences.set({ key, value: strVal });
-  } catch (err) {
-    // Fallback
-    try {
-      localStorage.setItem(key, strVal);
-    } catch {}
-  }
-  // Mirror to localStorage synchronously for immediate browser reads
+  } catch (err) {}
   try {
     localStorage.setItem(key, strVal);
   } catch {}
 }
 
 export async function storageRemove(key) {
+  memoryStore.delete(key);
   try {
     await Preferences.remove({ key });
-  } catch (err) {
-    try {
-      localStorage.removeItem(key);
-    } catch {}
-  }
+  } catch (err) {}
   try {
     localStorage.removeItem(key);
   } catch {}

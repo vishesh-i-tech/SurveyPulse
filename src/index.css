@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
 html {
   overflow-y: scroll;
   scrollbar-gutter: stable;
-  background-color: #F5F1E7;
+  background-color: #F8F9FD;
 }
 
 * {
@@ -13,44 +13,55 @@ html {
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: #F5F1E7;
-  color: #20283B;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #F8F9FD;
+  color: #1E293B;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   min-height: 100vh;
 }
 
-/* Custom subtle scrollbar matching paper theme */
+/* Custom subtle scrollbar matching soft lavender/indigo theme */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F5F1E7;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #DAD2BC;
-  border-radius: 4px;
+  background: #E2E8F0;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #C4BBA0;
+  background: #CBD5E1;
 }
 
 ::placeholder {
-  color: #A39D87;
+  color: #94A3B8;
 }
 
 button {
   font-family: inherit;
   outline: none;
+  transition: all 0.15s ease-in-out;
 }
 button:focus, button:focus-visible {
   outline: none;
 }
+button:active {
+  transform: scale(0.98);
+}
 
 input, select, textarea {
   font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: #6366F1 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16) !important;
 }
 
 @keyframes spin {
@@ -59,7 +70,12 @@ input, select, textarea {
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { opacity: 0.8; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.04); }
 }
 
