@@ -16,10 +16,52 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            def keystorePropsFile = rootProject.file('keystore.properties')
+            if (!keystorePropsFile.exists()) {
+                keystorePropsFile = project.file('keystore.properties')
+            }
+            if (keystorePropsFile.exists()) {
+                def props = new Properties()
+                keystorePropsFile.withInputStream { props.load(it) }
+                def storeFilePath = props.getProperty('storeFile')
+                if (storeFilePath) {
+                    storeFile file(storeFilePath).isAbsolute() ? file(storeFilePath) : rootProject.file(storeFilePath)
+                }
+                storePassword props.getProperty('storePassword')
+                keyAlias props.getProperty('keyAlias')
+                keyPassword props.getProperty('keyPassword')
+            } else if (System.getenv("KEYSTORE_PATH")) {
+                storeFile file(System.getenv("KEYSTORE_PATH"))
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+
+            def keystorePropsFile = rootProject.file('keystore.properties')
+            if (!keystorePropsFile.exists()) {
+                keystorePropsFile = project.file('keystore.properties')
+            }
+            def hasEnv = System.getenv("KEYSTORE_PATH") != null
+            if (keystorePropsFile.exists() || hasEnv) {
+                signingConfig signingConfigs.release
+            } else {
+                gradle.taskGraph.whenReady { taskGraph ->
+                    if (taskGraph.hasTask(":app:assembleRelease") || taskGraph.hasTask(":app:bundleRelease")) {
+                        throw new GradleException("Release build requested but production signing credentials were not found! Please configure android/keystore.properties or KEYSTORE_PATH environment variables.")
+                    }
+                }
+            }
         }
     }
 }

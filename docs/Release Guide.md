@@ -25,18 +25,22 @@ The Android project is managed using Capacitor and compiled with Android Gradle 
 
 ## 2. Signing Keystore Configuration
 
-### Debug Keystore Details
-During development and internal testing, the APK is signed using the standard Android debug keystore:
+### Production Release Keystore Details (Verified)
+The production distributable APK is signed using the dedicated production release keystore:
 
+- **Keystore Location**: `C:\Users\vishu\SurveyPulse-release.keystore` (Stored outside repo)
+- **Local Config**: `android/keystore.properties` (Local and gitignored)
+- **Keystore Alias**: `surveypulse`
+- **Key Algorithm**: RSA 2048-bit (Validity: 10,000 days)
+- **Certificate DN**: `CN=SurveyPulse, OU=Mobile Engineering, O=SurveyPulse, C=IN`
+- **SHA-1 Fingerprint**: `DF:7B:55:7F:62:69:6E:12:76:4A:9F:F9:AB:54:85:21:51:17:3F:EA`
+- **SHA-256 Fingerprint**: `EA:7D:34:8F:70:8F:A5:60:F4:79:B9:55:C4:E6:78:FB:E5:8B:13:3C:41:67:63:C9:54:0C:5D:A2:9A:EB:3A:68`
+
+### Debug Keystore Details (Development Only)
 - **Location**: `C:\Users\vishu\.android\debug.keystore`
 - **Keystore Alias**: `androiddebugkey`
-- **Keystore Password**: `android`
-- **Key Password**: `android`
 - **Certificate DN**: `C=US, O=Android, CN=Android Debug`
 - **SHA-1 Fingerprint**: `E1:32:2E:24:F2:4B:45:89:E5:F6:17:2A:30:A4:EF:1A:27:80:AD:6D`
-- **SHA-256 Fingerprint**: `8D:A3:54:14:86:D6:F1:E4:FB:B8:EA:72:93:87:01:6D:BA:F8:0C:B2:32:A2:54:85:94:85:73:6E:0B:34:29:DE`
-
-> **Important**: This exact SHA-1 fingerprint is registered with Google Cloud Console for the native Android OAuth client ID.
 
 ---
 
@@ -46,17 +50,23 @@ During development and internal testing, the APK is signed using the standard An
 ```bash
 npm run build:mobile
 ```
-This builds the production web bundle into `dist/` and synchronizes web assets, plugins, and configurations into `android/app/src/main/assets/public`.
 
-### Step 2: Compile the APK via Gradle
+### Step 2: Compile the Production Release APK
+```bash
+cd android
+./gradlew assembleRelease
+cd ..
+```
+The compiled production APK will be generated at:
+```
+android/app/build/outputs/apk/release/app-release.apk
+```
+
+For development/testing debug builds:
 ```bash
 cd android
 ./gradlew assembleDebug
 cd ..
-```
-The compiled APK will be generated at:
-```
-android/app/build/outputs/apk/debug/SurveyPulse.apk
 ```
 
 ---
@@ -69,18 +79,15 @@ The official verified distributable APK is organized in the project root under t
 release/SurveyPulse.apk
 ```
 
-### Verified Build Metrics (Build of 19-Oct-2026):
+### Verified Production Build Metrics:
 - **File Name**: `release/SurveyPulse.apk`
-- **File Size**: 9,939,569 bytes (~9.48 MB)
+- **File Size**: 6,756,548 bytes (~6.44 MB) — *Optimized release build*
 - **Application ID**: `com.surveypulse.app`
 - **Version Code**: 1 (`1.0`)
 - **Signature Scheme**: APK Signature Scheme v2 (Verified)
-- **Features Included**:
-  - Full SurveyPulse branding assets & launcher icons across 5 densities (`mdpi` through `xxxhdpi`).
-  - Android 12+ splash screen (`values-v31/styles.xml`).
-  - Native zero-permission contact picker bridge.
-  - Native Google Play Services Google Drive backup bridge.
-  - PIN and biometric unlock screens.
+- **Signer DN**: `CN=SurveyPulse, OU=Mobile Engineering, O=SurveyPulse, C=IN`
+- **SHA-1 Fingerprint**: `DF:7B:55:7F:62:69:6E:12:76:4A:9F:F9:AB:54:85:21:51:17:3F:EA`
+- **SHA-256 Fingerprint**: `EA:7D:34:8F:70:8F:A5:60:F4:79:B9:55:C4:E6:78:FB:E5:8B:13:3C:41:67:63:C9:54:0C:5D:A2:9A:EB:3A:68`
 
 ---
 
@@ -92,14 +99,15 @@ To independently verify the APK package using the Android SDK `apksigner` tool:
 & "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs "release/SurveyPulse.apk"
 ```
 
-Expected verification output:
+Verified verification output:
 ```text
 Verifies
 Verified using v1 scheme (JAR signing): false
 Verified using v2 scheme (APK Signature Scheme v2): true
 Number of signers: 1
-Signer #1 certificate SHA-1 digest: e1322e24f24b4589e5f6172a30a4ef1a2780ad6d
-Signer #1 certificate SHA-256 digest: 8da3541486d6f1e4fbb8ea729387016dbaf80cb232a254859485736e0b3429de
+Signer #1 certificate DN: CN=SurveyPulse, OU=Mobile Engineering, O=SurveyPulse, C=IN
+Signer #1 certificate SHA-1 digest: df7b557f62696e12764a9ff9ab54852151173fea
+Signer #1 certificate SHA-256 digest: ea7d348f708fa560f479b955c4e678fbe58b133c416763c9540c5da29aeb3a68
 ```
 
 ---

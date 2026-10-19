@@ -37,6 +37,9 @@ Thumbs.db
 # Binary Packages & Archives
 *.apk
 *.zip
+*.jks
+*.keystore
+keystore.properties
 
 # Android Build & Local Config
 android/.gradle/
