@@ -88,6 +88,8 @@ release/SurveyPulse.apk
 - **Signer DN**: `CN=SurveyPulse, OU=Mobile Engineering, O=SurveyPulse, C=IN`
 - **SHA-1 Fingerprint**: `DF:7B:55:7F:62:69:6E:12:76:4A:9F:F9:AB:54:85:21:51:17:3F:EA`
 - **SHA-256 Fingerprint**: `EA:7D:34:8F:70:8F:A5:60:F4:79:B9:55:C4:E6:78:FB:E5:8B:13:3C:41:67:63:C9:54:0C:5D:A2:9A:EB:3A:68`
+- **Direct Public Download URL**: `https://surveypulse.vercel.app/downloads/SurveyPulse.apk`
+- **Static Hosting Location**: `public/downloads/SurveyPulse.apk` (served directly via Vercel Edge CDN)
 
 ---
 

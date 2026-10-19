@@ -36,6 +36,7 @@ Thumbs.db
 
 # Binary Packages & Archives
 *.apk
+!public/downloads/*.apk
 *.zip
 *.jks
 *.keystore

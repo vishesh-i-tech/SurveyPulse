@@ -30,14 +30,36 @@ SurveyPulse includes [`vercel.json`](file:///d:/TECH/survey%20pulse%20APK/vercel
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/downloads/SurveyPulse.apk",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"SurveyPulse.apk\""
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|downloads/).*)",
       "destination": "/index.html"
     }
   ]
 }
 ```
+
+### Static File & APK Direct Download Routing
+In addition to SPA routing, Vercel directly serves static assets placed in `public/` (copied to `dist/` during build). The production-signed Android APK is hosted at `/downloads/SurveyPulse.apk` with `Content-Type: application/vnd.android.package-archive` and `Content-Disposition: attachment` headers, providing a direct download link without hitting SPA rewrites.
 
 ### Why SPA Rewriting is Essential
 In a Single Page Application, client-side routing manages paths such as `/login`, `/jobs`, or `/settings`. Without this rewrite rule, reloading a non-root URL on Vercel returns HTTP 404. The rewrite instructs Vercel to route all paths to `index.html`, allowing React to initialize and render the appropriate view.
